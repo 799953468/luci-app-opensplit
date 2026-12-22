@@ -1,0 +1,238 @@
+#!/bin/sh
+# Mock OpenWrt `uci` CLI for automated testing (POSIX sh + awk)
+CONF_DIR="${OPENSPLIT_UCI_CONF_DIR:-/etc/config}"
+QUIET=0
+DELIM=" "
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -c)
+            CONF_DIR="$2"
+            shift 2
+            ;;
+        -c*)
+            CONF_DIR="${1#-c}"
+            shift
+            ;;
+        -q)
+            QUIET=1
+            shift
+            ;;
+        -d)
+            DELIM="$2"
+            shift 2
+            ;;
+        -X|-P|-p|-t|-m|-N)
+            case "$1" in
+                -P|-p|-t) shift 2 ;;
+                *) shift ;;
+            esac
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            shift
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+CMD="$1"
+shift 2>/dev/null || true
+
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "uci $CMD $*" >> "$OPENSPLIT_MOCK_LOG"
+
+run_uci_awk() {
+    mode="$1"
+    target="$2"
+    pkg="${target%%.*}"
+    rest=""
+    if [ "$pkg" != "$target" ]; then
+        rest="${target#*.}"
+    fi
+    sec=""
+    opt=""
+    if [ -n "$rest" ]; then
+        sec="${rest%%.*}"
+        if [ "$sec" != "$rest" ]; then
+            opt="${rest#*.}"
+        fi
+    fi
+
+    cfg_file="${CONF_DIR}/${pkg}"
+    if [ ! -f "$cfg_file" ]; then
+        [ "$QUIET" -eq 0 ] && echo "uci: Entry not found" >&2
+        return 1
+    fi
+
+    awk -v mode="$mode" -v pkg="$pkg" -v want_sec="$sec" -v want_opt="$opt" -v delim="$DELIM" '
+    function unquote(s,    q) {
+        sub(/^[ \t]+/, "", s)
+        sub(/[ \t]+$/, "", s)
+        if (length(s) >= 2) {
+            q = substr(s, 1, 1)
+            if ((q == "\x27" || q == "\"") && substr(s, length(s), 1) == q) {
+                return substr(s, 2, length(s) - 2)
+            }
+        }
+        return s
+    }
+    function sq(s) {
+        gsub(/\x27/, "\x27\\\x27\x27", s)
+        return "\x27" s "\x27"
+    }
+    {
+        sub(/\r$/, "")
+        line = $0
+        sub(/^[ \t]+/, "", line)
+        if (line == "" || substr(line, 1, 1) == "#") next
+
+        if (line ~ /^config[ \t]+/) {
+            sub(/^config[ \t]+/, "", line)
+            # parse type and optional name
+            if (match(line, /^[^ \t]+/)) {
+                stype = unquote(substr(line, RSTART, RLENGTH))
+                rem = substr(line, RSTART + RLENGTH)
+                sub(/^[ \t]+/, "", rem)
+                sub(/[ \t]+#.*$/, "", rem)
+                sname = unquote(rem)
+                tcount[stype]++
+                idx = tcount[stype] - 1
+                sec_idx++
+                if (sname == "") {
+                    cur_id = "@" stype "[" idx "]"
+                    sec_named[sec_idx] = 0
+                } else {
+                    cur_id = sname
+                    sec_named[sec_idx] = 1
+                }
+                sec_id[sec_idx] = cur_id
+                sec_type[sec_idx] = stype
+                sec_anon_alias[sec_idx] = "@" stype "[" idx "]"
+                id_to_idx[cur_id] = sec_idx
+                alias_to_idx["@" stype "[" idx "]"] = sec_idx
+            }
+            next
+        }
+
+        if (sec_idx == 0) next
+
+        if (line ~ /^option[ \t]+/) {
+            sub(/^option[ \t]+/, "", line)
+            if (match(line, /^[^ \t]+/)) {
+                key = unquote(substr(line, RSTART, RLENGTH))
+                val = substr(line, RSTART + RLENGTH)
+                val = unquote(val)
+                k = sec_idx SUBSEP key
+                if (!(k in opt_seen)) {
+                    opt_seen[k] = 1
+                    opt_count[sec_idx]++
+                    opt_keys[sec_idx, opt_count[sec_idx]] = key
+                }
+                opt_is_list[k] = 0
+                opt_val[k] = val
+            }
+            next
+        }
+
+        if (line ~ /^list[ \t]+/) {
+            sub(/^list[ \t]+/, "", line)
+            if (match(line, /^[^ \t]+/)) {
+                key = unquote(substr(line, RSTART, RLENGTH))
+                val = substr(line, RSTART + RLENGTH)
+                val = unquote(val)
+                k = sec_idx SUBSEP key
+                if (!(k in opt_seen)) {
+                    opt_seen[k] = 1
+                    opt_count[sec_idx]++
+                    opt_keys[sec_idx, opt_count[sec_idx]] = key
+                }
+                opt_is_list[k] = 1
+                lc = ++list_count[k]
+                list_vals[k, lc] = val
+            }
+            next
+        }
+    }
+    END {
+        if (mode == "get") {
+            sidx = 0
+            if (want_sec in id_to_idx) sidx = id_to_idx[want_sec]
+            else if (want_sec in alias_to_idx) sidx = alias_to_idx[want_sec]
+            if (sidx == 0) exit 1
+            if (want_opt == "") {
+                print sec_type[sidx]
+                exit 0
+            }
+            k = sidx SUBSEP want_opt
+            if (!(k in opt_seen)) exit 1
+            if (opt_is_list[k]) {
+                out = ""
+                for (j = 1; j <= list_count[k]; j++) {
+                    out = (j == 1 ? list_vals[k, j] : out delim list_vals[k, j])
+                }
+                print out
+            } else {
+                print opt_val[k]
+            }
+            exit 0
+        }
+
+        if (mode == "show") {
+            found = 0
+            for (i = 1; i <= sec_idx; i++) {
+                if (want_sec != "" && sec_id[i] != want_sec && sec_anon_alias[i] != want_sec) continue
+                found = 1
+                if (want_opt == "") {
+                    print pkg "." sec_id[i] "=" sec_type[i]
+                }
+                for (o = 1; o <= opt_count[i]; o++) {
+                    key = opt_keys[i, o]
+                    if (want_opt != "" && key != want_opt) continue
+                    k = i SUBSEP key
+                    if (opt_is_list[k]) {
+                        out = ""
+                        for (j = 1; j <= list_count[k]; j++) {
+                            out = (j == 1 ? sq(list_vals[k, j]) : out " " sq(list_vals[k, j]))
+                        }
+                        print pkg "." sec_id[i] "." key "=" out
+                    } else {
+                        print pkg "." sec_id[i] "." key "=" sq(opt_val[k])
+                    }
+                }
+            }
+            if (!found && want_sec != "") exit 1
+            exit 0
+        }
+    }
+    ' "$cfg_file"
+}
+
+case "$CMD" in
+    get)
+        run_uci_awk get "$1"
+        exit $?
+        ;;
+    show)
+        if [ -n "$1" ]; then
+            run_uci_awk show "$1"
+            exit $?
+        else
+            for f in "$CONF_DIR"/*; do
+                [ -f "$f" ] || continue
+                run_uci_awk show "$(basename "$f")"
+            done
+            exit 0
+        fi
+        ;;
+    set|add_list|del_list|delete|commit|changes|revert|add)
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

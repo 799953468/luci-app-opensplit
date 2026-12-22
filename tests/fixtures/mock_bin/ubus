@@ -1,0 +1,85 @@
+#!/bin/sh
+# Mock `ubus` CLI for automated testing
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "ubus $*" >> "$OPENSPLIT_MOCK_LOG"
+
+case "$*" in
+    *"network.interface.lan status"*|*"network.interface.br-lan status"*)
+        cat <<'EOF'
+{
+	"up": true,
+	"l3_device": "br-lan",
+	"device": "br-lan",
+	"ipv4-address": [
+		{ "address": "192.168.1.1", "mask": 24 }
+	],
+	"ipv6-prefix-assignment": [
+		{
+			"address": "240e:3b4:1234:5600::",
+			"mask": 64,
+			"local-address": {
+				"address": "240e:3b4:1234:5600::1",
+				"mask": 64
+			}
+		}
+	]
+}
+EOF
+        exit 0
+        ;;
+    *"network.interface.wan6 status"*)
+        cat <<'EOF'
+{
+	"up": true,
+	"l3_device": "pppoe-wan",
+	"ipv6-prefix": [
+		{ "address": "240e:3b4:1234:5600::", "mask": 56 }
+	]
+}
+EOF
+        exit 0
+        ;;
+    *"network.interface.wan status"*)
+        cat <<'EOF'
+{
+	"up": true,
+	"l3_device": "pppoe-wan",
+	"ipv4-address": [
+		{ "address": "198.51.100.10", "mask": 32 }
+	]
+}
+EOF
+        exit 0
+        ;;
+    *"network.interface dump"*)
+        cat <<'EOF'
+{
+	"interface": [
+		{
+			"interface": "lan",
+			"up": true,
+			"l3_device": "br-lan",
+			"device": "br-lan",
+			"ipv6-prefix-assignment": [
+				{ "address": "240e:3b4:1234:5600::", "mask": 64 }
+			]
+		},
+		{
+			"interface": "wan",
+			"up": true,
+			"l3_device": "pppoe-wan"
+		},
+		{
+			"interface": "wan6",
+			"up": true,
+			"l3_device": "pppoe-wan"
+		}
+	]
+}
+EOF
+        exit 0
+        ;;
+    *)
+        echo "{}"
+        exit 0
+        ;;
+esac

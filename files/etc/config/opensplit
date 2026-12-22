@@ -1,0 +1,198 @@
+# OpenSplit UCI Configuration (/etc/config/opensplit)
+#
+# OpenWrt-native L3 PBR Gateway Split-Routing (Dual-Stack IPv4/IPv6, Qualcomm PPE+NSS & NSS-ECM Friendly)
+# OpenWrt 原生三层策略路由网关分流配置（完整 IPv4/IPv6 双栈，全面兼容高通 PPE+NSS 与 NSS-ECM 硬件加速）
+#
+# Quick Start / 快速上手:
+#   1. Configure your bypass/side-router gateway IPv4/IPv6 & interface below under `config gateway 'gw_main'`.
+#      在下方 `config gateway 'gw_main'` 中修改你的旁路网关 IPv4/IPv6 与接口。
+#   2. Review split rules (default template: CN GeoIP + CN GeoSite direct WAN, everything else via gw_main).
+#      检查分流规则（默认模板：中国大陆 GeoIP + GeoSite 直连主路由 WAN，其余流量走旁路网关 gw_main）。
+#   3. Add any direct-bypass devices (MAC recommended to cover IPv6 privacy extensions) under `config bypass_device`.
+#      在 `config bypass_device` 中添加需要全流量直连的设备（推荐按 MAC，自动覆盖 IPv6 隐私临时地址）。
+#   4. Set `option enabled '1'` in `config global 'main'`, then run:
+#      将 `config global 'main'` 中的 `option enabled` 改为 `'1'`，然后执行：
+#        opensplit update-geo && /etc/init.d/opensplit restart && opensplit check-nss
+
+config global 'main'
+	# Master enable switch ('0' by default until you configure your gateway IP)
+	# 总开关（默认关闭 '0'，请先确认下方旁路网关 IP/接口后再改为 '1'）
+	option enabled '0'
+
+	# Ingress LAN device(s) to classify (only traffic entering these interfaces hits OpenSplit)
+	# 需要分流的 LAN 入接口（仅处理这些接口进入的客户端流量，WAN 与独立旁路口零开销直通）
+	list lan_ifaces 'br-lan'
+
+	# Primary WAN / WAN6 UCI interface names (monitored via hotplug for IPv6 PD prefix refresh)
+	# 主路由 WAN / WAN6 逻辑接口名（用于 hotplug 监听与动态 IPv6 PD 前缀自动刷新）
+	list wan_ifaces 'wan'
+	list wan6_ifaces 'wan6'
+
+	# Default policy when no bypass_device and no rule matches: 'direct' or a gateway section name (e.g. 'gw_main')
+	# 默认策略（未命中直连设备与任何规则时的兜底动作）：'direct'（直连）或某个 gateway 名称（如 'gw_main'）
+	option default_policy 'gw_main'
+
+	# GeoIP / GeoSite upstream mirror: 'jsdelivr' | 'github' | 'ghproxy' | 'custom'
+	# GeoIP / GeoSite 规则源镜像：'jsdelivr'（推荐）| 'github' | 'ghproxy' | 'custom'
+	option geo_mirror 'jsdelivr'
+	# option geo_custom_base_url 'https://your-mirror.example.com/meta-rules-dat/meta/geo'
+
+	# Automatic scheduled Geo list updates via cron
+	# 定时自动更新 GeoIP / GeoSite 规则列表
+	option auto_update '1'
+	option auto_update_cron '30 4 * * 1'
+
+	# Dynamic nftset timeout for dnsmasq-resolved GeoSite IPs (do not use interval flag)
+	# dnsmasq 动态写入 GeoSite 集合的 IP 超时时间
+	option geosite_timeout '6h'
+
+	# dnsmasq drop-in directory: 'auto' detects OpenWrt 23.05/24.10 confdir automatically
+	# dnsmasq 配置目录：'auto' 自动识别 OpenWrt 23.05/24.10 实例 confdir
+	option dnsmasq_conf_dir 'auto'
+
+	# Qualcomm hardware offload detection mode: 'auto' | 'ppe-nss' | 'nss-ecm' | 'generic' | 'off'
+	# 高通硬件加速模式：'auto'（自动区分 JuliusBairaktaris/openwrt-ppe-nss 与传统 NSS-ECM）
+	option nss_mode 'auto'
+
+	# Flush stale gateway-marked conntrack flows immediately on failover (preserves direct WAN/NSS flows)
+	# 旁路网关故障切换时精准清理指向该网关的陈旧连接（不影响直连加速流与 Wi-Fi NSS）
+	option defunct_on_failover '1'
+
+	# Gentle failback by default ('0'): keep existing direct flows uninterrupted; new flows use recovered gateway
+	# 旁路网关恢复时默认温和切回（'0'，不中断已有直连长连接；新连接立即走旁路）
+	option defunct_on_failback '0'
+
+	# Dedicated fwmark bitmask (bits 16-23, zero conflict with mwan3 0x3f00 & SQM 0x00ff)
+	# 专用 fwmark 位掩码（不与 mwan3 / SQM 冲突，通常无需修改）
+	option mark_mask '0x00ff0000'
+	option direct_mark '0x00fe0000'
+
+	# Log verbosity: 'error' | 'warn' | 'info' | 'debug'
+	option log_level 'info'
+
+
+# ==============================================================================
+# Bypass / Side-Router Gateways (旁路网关定义)
+# ==============================================================================
+# Recommended Topology A (Dedicated Port / VLAN, Zero Triangle Routing, Max PPE+NSS Offload):
+#   iface='lan4', ipv4='10.10.10.2', ipv6='fe80::...' (or static ULA 'fd00:10:10::2'), topology='dedicated'
+#
+# Topology B (Single-Arm on br-lan):
+#   iface='br-lan', ipv4='192.168.1.2', ipv6='fe80::...', mac='aa:bb:cc:dd:ee:ff', topology='single-arm'
+#   NOTE: In single-arm mode, enable SNAT/MASQUERADE on the bypass gateway to prevent triangle routing!
+#   注意：单臂同网段模式下，旁路网关必须开启 SNAT/MASQUERADE（或由本地代理进程接管出站），详见 docs/NSS_GUIDE.md。
+
+config gateway 'gw_main'
+	option name 'Main Bypass Gateway (主旁路网关)'
+	option enabled '1'
+	option ipv4 '10.10.10.2'
+	# Set to 'auto' to automatically look up IPv6 from ipv4 via neighbor table (prefers fe80::, then ULA, then GUA),
+	# or specify a static link-local (fe80::...) + iface / static ULA (fd00:...) immune to ISP PD prefix changes.
+	# IPv6 下一跳可设为 'auto' 根据 IPv4 地址自动从邻居表查找（优先 fe80::，其次 ULA，最后 GUA），
+	# 或手动填写 fe80:: 链路本地地址（配 iface）或静态 ULA，不受运营商 PD 前缀变动影响。
+	option ipv6 'fd00:10:10::2'
+	option iface 'lan4'
+	# Optional MAC address (strongly recommended for single-arm topology anti-loop)
+	# option mac '00:e0:4c:68:12:34'
+	# Topology: 'auto' (auto-detects single-arm if iface is in lan_ifaces) | 'dedicated' | 'single-arm'
+	option topology 'auto'
+	option rt_table '201'
+	option fwmark '0x00010000'
+	option priority '100'
+	# Failover target when this gateway is down: 'direct' or another gateway id (e.g. 'gw_backup')
+	option fallback_gateway 'direct'
+	# Health probe: 'icmp' | 'tcp' | 'dns' | 'http' | 'none'
+	option check_type 'tcp'
+	option check_target_v4 '10.10.10.2:7890'
+	option check_target_v6 '[fd00:10:10::2]:7890'
+	option check_interval '10'
+	option fail_threshold '3'
+	option recover_threshold '2'
+	option check_timeout '3'
+	# Independent IPv4 & IPv6 failover (if only IPv6 dies on gateway, IPv4 stays on gateway while IPv6 fails over to WAN6)
+	option ipv6_failover_independent '1'
+
+# Example: Secondary / Backup Bypass Gateway (disabled by default)
+# 示例：备用旁路网关（默认禁用，可用于主备故障切换或特定区域/流媒体分流）
+config gateway 'gw_backup'
+	option name 'Backup Bypass Gateway (备用旁路网关)'
+	option enabled '0'
+	option ipv4 '192.168.1.3'
+	option ipv6 'fe80::2e0:4cff:fe68:5678'
+	option mac '00:e0:4c:68:56:78'
+	option iface 'br-lan'
+	option topology 'single-arm'
+	option rt_table '202'
+	option fwmark '0x00020000'
+	option priority '200'
+	option fallback_gateway 'direct'
+	option check_type 'icmp'
+	option check_target_v4 '192.168.1.3'
+	option check_target_v6 'fe80::2e0:4cff:fe68:5678'
+	option check_interval '10'
+	option fail_threshold '3'
+	option recover_threshold '2'
+	option check_timeout '3'
+	option ipv6_failover_independent '1'
+
+
+# ==============================================================================
+# Split-Routing Rules (分流规则，按 priority 从小到大依次匹配)
+# ==============================================================================
+
+# Rule 1: Mainland China GeoIP + GeoSite -> Direct WAN (100% PPE/NSS hardware offload)
+# 规则 1：中国大陆 IP 段 + 中国大陆域名 -> 主路由 WAN 直连（满速硬件卸载）
+config rule 'cn_direct'
+	option name 'China Direct (国内直连)'
+	option enabled '1'
+	option action 'direct'
+	option proto 'all'
+	list geoip 'cn'
+	list geosite 'cn'
+	option priority '10'
+
+# Rule 2: Example — Force specific overseas domains / CIDRs to gw_main even if default_policy is 'direct'
+# 规则 2（示例，默认禁用）：指定域名/GeoSite 强制走旁路网关（适合 default_policy='direct' 的白名单模式）
+config rule 'overseas_proxy'
+	option name 'Overseas Proxy List (海外代理名单)'
+	option enabled '0'
+	option action 'gateway'
+	option gateway 'gw_main'
+	option proto 'all'
+	list geosite 'geolocation-!cn'
+	list domain 'openai.com'
+	list domain 'claude.ai'
+	option priority '20'
+
+# Rule 3: Example — Custom port/CIDR direct rule (e.g., WireGuard / Steam / PT traffic direct)
+# 规则 3（示例，默认禁用）：指定端口或目标网段直连
+config rule 'direct_ports'
+	option name 'Direct High-Bandwidth UDP (高带宽直连示例)'
+	option enabled '0'
+	option action 'direct'
+	option proto 'udp'
+	list dst_port '51820'
+	option priority '30'
+
+
+# ==============================================================================
+# Per-Device Direct Bypass (按设备全流量直连绕过，优先级高于所有分流规则)
+# ==============================================================================
+
+# Example 1: Direct by MAC address (RECOMMENDED — covers IPv4 + all IPv6 privacy/temporary addresses)
+# 示例 1（默认禁用）：按 MAC 地址直连（强烈推荐，一次覆盖该设备的 IPv4 与所有 IPv6 隐私临时地址）
+config bypass_device 'nas_direct'
+	option name 'Home NAS (家庭 NAS 直连示例)'
+	option enabled '0'
+	option mac 'aa:bb:cc:dd:ee:01'
+	option ipv4 '192.168.1.100'
+	option comment 'Full direct WAN for PT/Backup; MAC covers IPv6 temporary addresses'
+
+# Example 2: Direct by IPv6 Interface-ID Suffix (survives dynamic ISP IPv6 PD prefix changes)
+# 示例 2（默认禁用）：按 IPv6 接口标识符后缀直连（即使运营商 IPv6 PD 前缀变化依然生效）
+config bypass_device 'server_suffix'
+	option name 'Downstream Server (IPv6 后缀直连示例)'
+	option enabled '0'
+	option ipv4 '192.168.1.200'
+	option ipv6_suffix '::1234:5678:9abc:def0'
+	option comment 'Matches lower 64 bits of IPv6 saddr across dynamic ISP prefixes'

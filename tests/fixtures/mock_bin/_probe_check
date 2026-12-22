@@ -1,0 +1,21 @@
+#!/bin/sh
+# Shared mock probe helper for ping / ping6 / nc / nslookup / dig
+# Usage: _probe_check <tool> <family> <target>
+TOOL="$1"
+FAMILY="$2"
+TARGET="$3"
+
+if [ -n "${OPENSPLIT_MOCK_PROBE_STATE:-}" ] && [ -f "$OPENSPLIT_MOCK_PROBE_STATE" ]; then
+    # Normalize brackets if any
+    clean_target=$(echo "$TARGET" | tr -d '[]')
+    for key in "${FAMILY}:${TARGET}" "${FAMILY}:${clean_target}" "${TARGET}" "${clean_target}" "${FAMILY}" "default"; do
+        val=$(awk -F'=' -v k="$key" '$1 == k { print $2; exit }' "$OPENSPLIT_MOCK_PROBE_STATE")
+        if [ -n "$val" ]; then
+            case "$val" in
+                down|fail|0) exit 1 ;;
+                up|ok|1) exit 0 ;;
+            esac
+        fi
+    done
+fi
+exit 0

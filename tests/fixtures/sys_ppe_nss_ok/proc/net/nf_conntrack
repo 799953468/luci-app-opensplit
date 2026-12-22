@@ -1,0 +1,4 @@
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.50 dst=114.114.114.114 sport=54321 dport=443 src=114.114.114.114 dst=198.51.100.10 sport=443 dport=54321 [HW_OFFLOAD] mark=16646144 zone=0 use=2
+ipv4     2 tcp      6 431990 ESTABLISHED src=192.168.1.51 dst=223.5.5.5 sport=41200 dport=443 src=223.5.5.5 dst=198.51.100.10 sport=443 dport=41200 [HW_OFFLOAD] mark=16646144 zone=0 use=2
+ipv6     10 tcp     6 431980 ESTABLISHED src=240e:3b4:1234:5600::50 dst=2400:3200::1 sport=51000 dport=443 src=2400:3200::1 dst=240e:3b4:1234:5600::50 sport=443 dport=51000 [HW_OFFLOAD] mark=16646144 zone=0 use=2
+ipv4     2 udp      17 179 src=192.168.1.50 dst=8.8.8.8 sport=53120 dport=443 src=8.8.8.8 dst=192.168.1.50 sport=443 dport=53120 [ASSURED] mark=65536 zone=0 use=2

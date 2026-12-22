@@ -1,0 +1,1462 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-opensplit 1.0.0\n"
+"Language: zh_Hans\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "OpenSplit"
+msgstr "OpenSplit 网关分流"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Overview"
+msgstr "概览"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+#: htdocs/luci-static/resources/view/opensplit/rules.js:76
+msgid "General"
+msgstr "常规设置"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Gateways"
+msgstr "旁路网关"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Split Rules"
+msgstr "分流规则"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Direct Devices"
+msgstr "直连设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:21
+msgid "IPv6 suffix must start with \"::\" followed by 1 to 4 hexadecimal groups (e.g. ::1234:5678:9abc:def0 or ::100)."
+msgstr "IPv6 后缀必须以 \"::\" 开头，后跟 1 至 4 组十六进制数（例如 ::1234:5678:9abc:def0 或 ::100）。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:24
+msgid "Invalid IPv6 suffix syntax."
+msgstr "无效的 IPv6 后缀格式。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:28
+msgid "IPv6 Interface-ID suffix must have between 1 and 4 16-bit hex groups (lower 64 bits)."
+msgstr "IPv6 接口标识符后缀必须包含 1 至 4 组 16 位十六进制数（低 64 位）。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:32
+msgid "Each group in IPv6 suffix must be 1 to 4 hex digits."
+msgstr "IPv6 后缀中的每组必须是 1 至 4 位十六进制字符。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:78
+msgid "Hostname"
+msgstr "主机名"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:79
+msgid "MAC Address"
+msgstr "MAC 地址"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:80
+msgid "IPv4 Addresses"
+msgstr "IPv4 地址"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:81
+msgid "IPv6 Addresses"
+msgstr "IPv6 地址"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:82
+msgid "Interface"
+msgstr "接口"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:83
+msgid "State"
+msgstr "状态"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:84
+msgid "Quick Action"
+msgstr "快捷操作"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:90
+msgid "No active LAN neighbors discovered from neighbor table or DHCP leases."
+msgstr "未在邻居表或 DHCP 租约中发现活跃的局域网设备。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:107
+msgid "Already Added"
+msgstr "已添加"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:119
+msgid "Added via LAN Neighbor Quick-Add"
+msgstr "通过局域网设备快捷添加"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:124
+msgid "Added %s (%s) as a direct-bypass device. Click \"Save & Apply\" to activate."
+msgstr "已将 %s (%s) 添加为直连设备，请点击“保存并应用”使其生效。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:137
+msgid "Add Direct Bypass"
+msgstr "添加直连"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:149
+msgid "Suffix: %s"
+msgstr "后缀：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:154
+msgid "Unnamed"
+msgstr "未命名"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:172
+msgid "Direct Bypass Devices"
+msgstr "直连绕过设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:173
+msgid "Devices listed here always route directly through the main WAN (100% PPE/NSS hardware offload) and are evaluated before all split-routing rules."
+msgstr "此列表中的设备始终走主路由 WAN 直连（享受 100% PPE/NSS 硬件加速），且匹配优先级高于所有分流规则。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:175
+msgid "Configured Direct-Bypass Devices"
+msgstr "已配置的直连设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:180
+msgid "Add Device"
+msgstr "添加设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:183
+msgid "Edit Direct Device: %s"
+msgstr "编辑直连设备：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:183
+msgid "Edit Direct Device"
+msgstr "编辑直连设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:188
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:81
+#: htdocs/luci-static/resources/view/opensplit/rules.js:83
+msgid "Enabled"
+msgstr "启用"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:193
+msgid "Device Name"
+msgstr "设备名称"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:197
+msgid "MAC Address (Recommended)"
+msgstr "MAC 地址（推荐）"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:198
+msgid "Primary identifier (ether saddr). Automatically covers IPv4 and all IPv6 addresses including RFC 8981 privacy temporary addresses and ISP PD prefix changes. Note: Disable \"Private Wi-Fi Address / Random MAC\" for your home SSID on phones/tablets."
+msgstr "首选匹配项（ether saddr）。自动覆盖该设备的 IPv4 与全部 IPv6 地址（包括 RFC 8981 隐私临时地址和运营商 PD 前缀变化）。提示：请在手机/平板上对自家 Wi-Fi 关闭“私有无线局域网地址/随机 MAC”。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:223
+msgid "Specify at least one identifier: MAC Address, IPv4, IPv6, or IPv6 Suffix."
+msgstr "请至少填写 MAC 地址、IPv4、IPv6 或 IPv6 后缀中的一项。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:228
+msgid "Static IPv4 / CIDR"
+msgstr "静态 IPv4 / CIDR"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:229
+msgid "Optional static IPv4 address or subnet (useful for devices behind a downstream L3 router)."
+msgstr "可选静态 IPv4 地址或网段（适用于位于下游二级路由器后的设备）。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:241
+msgid "Static IPv6 / CIDR"
+msgstr "静态 IPv6 / CIDR"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:242
+msgid "Optional static IPv6 address or prefix (ULA or fixed GUA)."
+msgstr "可选静态 IPv6 地址或前缀（ULA 或固定 GUA）。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:255
+msgid "IPv6 Interface-ID Suffix"
+msgstr "IPv6 接口标识符后缀"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:256
+msgid "Optional lower 64-bit IPv6 suffix (e.g. ::1234:5678:9abc:def0). Matches ip6 saddr & ::ffff:ffff:ffff:ffff == suffix so bypass survives dynamic ISP IPv6 PD prefix changes even across L3 hops."
+msgstr "可选低 64 位 IPv6 后缀（例如 ::1234:5678:9abc:def0）。通过 ip6 saddr & ::ffff:ffff:ffff:ffff == 后缀 匹配，即使运营商动态变更 IPv6 PD 前缀或跨三层路由依然有效。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:270
+msgid "Comment"
+msgstr "备注"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:273
+msgid "Optional notes"
+msgstr "可选备注信息"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:288
+msgid "Failed to refresh LAN neighbors: %s"
+msgstr "刷新局域网邻居列表失败：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:291
+msgid "Refresh LAN Neighbors"
+msgstr "刷新局域网设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:126
+msgid "No discovered devices match \"%s\"."
+msgstr "未找到匹配 \"%s\" 的局域网设备。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:304
+msgid "%d devices"
+msgstr "%d 台设备"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:309
+msgid "Filter by hostname, MAC, or IP..."
+msgstr "按主机名、MAC 或 IP 筛选..."
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:330
+msgid "Why MAC Address Bypass is Recommended for Dual-Stack IPv6"
+msgstr "为什么 IPv6 双栈环境强烈推荐按 MAC 地址直连"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:297
+msgid "Why MAC Address Bypass is Recommended for Dual-Stack IPv6: "
+msgstr "为什么 IPv6 双栈环境强烈推荐按 MAC 地址直连："
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:298
+msgid "Modern devices rotate temporary IPv6 privacy addresses (RFC 8981) and ISPs periodically change IPv6 PD prefixes. Matching by MAC address (ether saddr) reliably bypasses both IPv4 and all IPv6 addresses of a LAN client at once. For devices behind a downstream L3 router, use Static IPv4/IPv6 or an IPv6 Interface-ID Suffix."
+msgstr "现代终端会定期轮换 IPv6 隐私临时地址（RFC 8981），且运营商也会变动 IPv6 PD 前缀。按 MAC 地址（ether saddr）匹配可一次性稳定覆盖该局域网设备的 IPv4 与所有 IPv6 地址。若设备位于下游三层路由器后，请改用静态 IPv4/IPv6 或 IPv6 接口标识符后缀。"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:302
+msgid "Discovered LAN Devices (Quick-Add)"
+msgstr "已发现的局域网设备（一键添加）"
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:304
+msgid "Live LAN devices merged from DHCP leases, /etc/ethers, and IPv4/IPv6 neighbor tables. Click \"Add Direct Bypass\" to add a device by MAC address in one click."
+msgstr "实时汇总 DHCP 租约、/etc/ethers 与 IPv4/IPv6 邻居表中的局域网设备。点击“添加直连”即可一键按 MAC 地址添加为直连设备。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:52
+msgid "Bypass Gateways"
+msgstr "旁路网关"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:53
+msgid "Define one or more bypass / side-router gateways with dual-stack IPv4/IPv6 routing and independent health probing. Dedicated port or VLAN topology is strongly recommended for maximum PPE/NSS hardware offload."
+msgstr "配置一个或多个旁路/旁路由网关，支持 IPv4/IPv6 双栈路由与独立健康探测。强烈推荐使用独立网口或独立 VLAN 拓扑以获得最高 PPE/NSS 硬件加速完整度。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:55
+msgid "Configured Gateways"
+msgstr "已配置的旁路网关"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:60
+msgid "Add Gateway"
+msgstr "添加网关"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:66
+msgid "Gateway ID must start with a lowercase letter and contain 1-24 lowercase letters, digits, or underscores (e.g. gw_main)."
+msgstr "网关 ID 必须以小写字母开头，且仅包含 1-24 个小写字母、数字或下划线（例如 gw_main）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:69
+msgid "Gateway ID cannot be reserved name \"direct\" or \"main\"."
+msgstr "网关 ID 不能使用保留名称 \"direct\" 或 \"main\"。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:74
+msgid "Network & Topology"
+msgstr "网络与拓扑"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:75
+msgid "Routing & Failover"
+msgstr "路由与故障切换"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:76
+msgid "Health Probe"
+msgstr "健康探测"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:86
+msgid "Display Name"
+msgstr "显示名称"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:90
+msgid "IPv4 Next-Hop"
+msgstr "IPv4 下一跳"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:91
+msgid "IPv4 address of the bypass gateway (e.g. 10.10.10.2 or 192.168.1.2). Leave empty to disable IPv4 routing for this gateway."
+msgstr "旁路网关的 IPv4 地址（例如 10.10.10.2 或 192.168.1.2）。留空则禁用该网关的 IPv4 路由。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:212
+msgid "IPv6 Next-Hop"
+msgstr "IPv6 下一跳"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:213
+msgid "Set to \"auto\" to automatically discover the gateway's IPv6 address from its IPv4 address via neighbor table (prefers link-local fe80::, then ULA, then GUA), or enter a static fe80::.../fd00:... address. Leave empty to disable IPv6."
+msgstr "设为 \"auto\" 可根据 IPv4 地址从邻居表自动查找该网关的 IPv6 地址（优先链路本地 fe80::，其次 ULA，最后 GUA），也可手动填写静态 fe80::.../fd00:... 地址；留空则禁用 IPv6。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:216
+msgid "Auto-discover from IPv4 (auto)"
+msgstr "根据 IPv4 自动查找（auto）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:230
+msgid "Auto (from IPv4)"
+msgstr "自动（根据 IPv4 查找）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:243
+msgid "IPv4 Next-Hop or Gateway MAC Address is required when IPv6 Next-Hop is set to \"auto\"."
+msgstr "当 IPv6 下一跳设为 \"auto\" 时，必须填写 IPv4 下一跳或网关 MAC 地址。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:248
+msgid "Must be a valid IPv6 address, \"auto\", or empty to disable IPv6."
+msgstr "必须是有效的 IPv6 地址、\"auto\"，或留空以禁用 IPv6。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:260
+msgid "Auto-Lookup IPv6"
+msgstr "自动查找 IPv6"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:261
+msgid "Query ARP/NDP neighbor table (with active probe if needed) using the IPv4 Next-Hop above to automatically fill IPv6, Egress Interface, and MAC."
+msgstr "根据上方 IPv4 下一跳查询 ARP/NDP 邻居表（缓存未命中时自动探测），一键填充 IPv6 地址、出接口与 MAC 地址。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:264
+msgid "Lookup IPv6 from IPv4"
+msgstr "根据 IPv4 自动查找 IPv6"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:271
+msgid "Please enter a valid IPv4 Next-Hop address first."
+msgstr "请先填写有效的 IPv4 下一跳地址。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:284
+msgid "Resolved IPv6 %s (%s) from %s."
+msgstr "已自动查找到 IPv6 地址 %s（%s），来源 IPv4：%s。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:288
+msgid "Other candidates: %s"
+msgstr "其他候选地址：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:295
+msgid "Could not find an IPv6 neighbor for %s. Ensure the gateway is reachable and has IPv6 enabled, or set IPv6 Next-Hop to \"auto\" to retry automatically."
+msgstr "未找到 %s 对应的 IPv6 邻居记录。请确认旁路网关可达且已启用 IPv6，或将 IPv6 下一跳设为 \"auto\" 以在上线后自动重试。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:299
+msgid "IPv6 lookup failed: %s"
+msgstr "IPv6 自动查找失败：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:102
+msgid "Egress Interface"
+msgstr "出接口"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:103
+msgid "Linux egress device (e.g. lan4, lan4.100, br-lan). Required whenever IPv6 Next-Hop is a link-local fe80:: address."
+msgstr "Linux 出口网络设备名（例如 lan4、lan4.100、br-lan）。当 IPv6 下一跳为链路本地地址 fe80:: 时必填。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:113
+msgid "Egress Interface is mandatory when IPv6 Next-Hop is a link-local (fe80::) address."
+msgstr "当 IPv6 下一跳为链路本地地址（fe80::）时，出接口为必填项。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:118
+msgid "Gateway MAC Address"
+msgstr "网关 MAC 地址"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:119
+msgid "Used for prerouting anti-loop protection. Strongly recommended in single-arm (br-lan) topology; auto-resolved via neighbor table if omitted."
+msgstr "用于 prerouting 防环路放行。单臂同网段（br-lan）拓扑强烈建议填写；留空时将尝试从邻居表自动解析。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:125
+msgid "Topology Mode"
+msgstr "拓扑模式"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:126
+msgid "Auto detects single-arm when Egress Interface is in LAN Ingress Devices. WARNING: In single-arm mode (same br-lan subnet), you MUST enable SNAT/MASQUERADE on the bypass gateway (or terminate traffic via local proxy) to prevent asymmetric triangle routing and preserve PPE/NSS offload!"
+msgstr "自动模式在出接口属于 LAN 入接口时识别为单臂模式。警告：单臂同网段模式（br-lan）下，旁路网关必须开启 SNAT/MASQUERADE（或由本地代理终结并回源），以防非对称三角路由并保护 PPE/NSS 硬件卸载！"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:127
+msgid "Auto-detect"
+msgstr "自动检测"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:128
+msgid "Dedicated Port / VLAN (Recommended)"
+msgstr "独立网口 / VLAN（推荐）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:129
+msgid "Single-Arm on LAN (Requires Gateway SNAT)"
+msgstr "同网段单臂模式（需旁路网关开启 SNAT）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:134
+#: htdocs/luci-static/resources/view/opensplit/rules.js:88
+msgid "Priority"
+msgstr "优先级"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:135
+msgid "Lower value has higher ip rule preference (900..999 range)."
+msgstr "数值越小，ip rule 优先级越高（范围 900..999）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:140
+msgid "Routing Table ID"
+msgstr "路由表编号"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:141
+msgid "Leave empty for automatic allocation (201..250). Manual values must be 200..250 or 300..999 (never 0, 253, 254, or 255)."
+msgstr "留空则自动分配（201..250）。手动指定须位于 200..250 或 300..999（禁止使用 0、253、254、255）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:144
+msgid "Auto (201..250)"
+msgstr "自动（201..250）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:150
+msgid "Routing Table ID must be a positive integer."
+msgstr "路由表编号必须为正整数。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:154
+msgid "Linux reserved tables (0, 253, 254, 255) are forbidden."
+msgstr "禁止使用 Linux 保留路由表编号（0、253、254、255）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:157
+msgid "Routing Table ID must be within 200..250 or 300..999."
+msgstr "路由表编号必须在 200..250 或 300..999 范围内。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:162
+msgid "fwmark"
+msgstr "fwmark 标记"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:163
+msgid "Leave empty for automatic allocation (0x00010000..0x00320000). Must be non-zero, unique, inside mark_mask, and not equal to direct_mark."
+msgstr "留空则自动分配（0x00010000..0x00320000）。必须非零、唯一、位于 mark_mask 内且不等于 direct_mark。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:166
+msgid "Auto (0x00010000..)"
+msgstr "自动（0x00010000..）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:173
+msgid "fwmark must be a non-zero 32-bit hex value (e.g. 0x00010000)."
+msgstr "fwmark 必须为非零的 32 位十六进制值（例如 0x00010000）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:176
+msgid "fwmark must fall inside configured mark_mask (%s)."
+msgstr "fwmark 必须完全位于已配置的 mark_mask（%s）范围内。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:179
+msgid "fwmark cannot equal direct_mark (%s)."
+msgstr "fwmark 不能与 direct_mark（%s）相同。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:184
+msgid "Fallback on Failover"
+msgstr "故障切换回退目标"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:185
+msgid "Target when this gateway goes DOWN: Direct WAN or another backup gateway (cycles automatically fall back to Direct WAN)."
+msgstr "当该网关不可达时的接管目标：主路由 WAN 直连或其他备用网关（若形成环路则自动回退到直连）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:191
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:202
+#: htdocs/luci-static/resources/view/opensplit/general.js:94
+msgid "Direct WAN (direct)"
+msgstr "主路由 WAN 直连（direct）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:208
+msgid "Independent IPv4 / IPv6 Failover"
+msgstr "IPv4 / IPv6 独立故障切换"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:209
+msgid "When enabled, IPv4 and IPv6 fail over and recover independently. When disabled, failure of either stack fails over both together."
+msgstr "启用后，IPv4 与 IPv6 独立进行故障切换和恢复；禁用后，任一协议栈故障将同时切换双栈。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:215
+msgid "Probe Method"
+msgstr "探测方式"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:216
+msgid "Health probe protocol executed periodically by the watchdog daemon."
+msgstr "健康守护进程定期执行的网关探测协议。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:217
+msgid "TCP Connect"
+msgstr "TCP 连接探测"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:218
+msgid "ICMP Ping"
+msgstr "ICMP Ping 探测"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:219
+msgid "DNS Query"
+msgstr "DNS 查询探测"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:220
+msgid "HTTP 204 Check"
+msgstr "HTTP 204 探测"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:221
+msgid "Disabled (Always UP)"
+msgstr "禁用探测（始终视为在线）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:225
+msgid "IPv4 Probe Target"
+msgstr "IPv4 探测目标"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:226
+msgid "Optional override. Examples: TCP \"10.10.10.2:7890\", ICMP/DNS \"10.10.10.2\", HTTP \"http://cp.cloudflare.com/generate_204\"."
+msgstr "可选自定义目标。示例：TCP \"10.10.10.2:7890\"，ICMP/DNS \"10.10.10.2\"，HTTP \"http://cp.cloudflare.com/generate_204\"。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:231
+msgid "IPv6 Probe Target"
+msgstr "IPv6 探测目标"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:232
+msgid "Optional override. Use bracket notation for TCP host:port, e.g. \"[fd00:10:10::2]:7890\" or \"[fe80::1]:7890\"."
+msgstr "可选自定义目标。TCP 端口格式需使用方括号包裹 IPv6 地址，例如 \"[fd00:10:10::2]:7890\" 或 \"[fe80::1]:7890\"。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:237
+msgid "Probe Interval (s)"
+msgstr "探测间隔（秒）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:238
+msgid "Seconds between health check cycles (minimum 2)."
+msgstr "每次健康探测周期的间隔秒数（最小 2 秒）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:244
+msgid "Probe Timeout (s)"
+msgstr "探测超时（秒）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:245
+msgid "Per-probe timeout in seconds (must not exceed Probe Interval)."
+msgstr "单次探测超时秒数（不得大于探测间隔）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:253
+msgid "Timeout must be at least 1 second."
+msgstr "超时时间至少为 1 秒。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:258
+msgid "Probe Timeout cannot be greater than Probe Interval."
+msgstr "探测超时时间不能大于探测间隔。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:263
+msgid "Failure Threshold"
+msgstr "判定故障次数"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:264
+msgid "Consecutive probe failures required to mark gateway DOWN (hysteresis)."
+msgstr "连续探测失败达到此次数后将网关标记为离线（防抖滞回）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:270
+msgid "Recovery Threshold"
+msgstr "判定恢复次数"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:271
+msgid "Consecutive probe successes required to mark gateway UP again (hysteresis)."
+msgstr "连续探测成功达到此次数后将网关恢复为在线（防抖滞回）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:50
+msgid "OpenSplit General Settings"
+msgstr "OpenSplit 常规设置"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:51
+msgid "Configure global routing behavior, GeoIP/GeoSite synchronization, Qualcomm PPE/NSS compatibility mode, and fwmark isolation."
+msgstr "配置全局分流行为、GeoIP/GeoSite 同步策略、高通 PPE/NSS 兼容模式及 fwmark 掩码隔离。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:53
+msgid "Global Settings"
+msgstr "全局设置"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:57
+msgid "Basic"
+msgstr "基础设置"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:58
+msgid "GeoIP / GeoSite"
+msgstr "GeoIP / GeoSite"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:59
+msgid "NSS & Failover"
+msgstr "NSS 与故障切换"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:60
+msgid "Advanced"
+msgstr "高级设置"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:65
+msgid "Enable OpenSplit"
+msgstr "启用 OpenSplit"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:66
+msgid "Master switch for OpenSplit split-routing. Ensure at least one gateway is configured before enabling."
+msgstr "OpenSplit 分流引擎总开关。启用前请先确认已正确配置至少一个旁路网关。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:70
+msgid "LAN Ingress Devices"
+msgstr "LAN 入站接口"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:71
+msgid "Only packets arriving on these LAN interfaces enter OpenSplit classification. WAN and dedicated bypass interfaces bypass classification with zero overhead."
+msgstr "仅从这些局域网接口进入的流量会进入 OpenSplit 分类链；WAN 口与独立旁路接口零开销直通。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:78
+msgid "WAN IPv4 Interfaces"
+msgstr "WAN IPv4 接口"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:79
+msgid "Primary IPv4 WAN UCI interface names monitored via hotplug for route recovery and diagnostics."
+msgstr "主路由 IPv4 WAN 的 UCI 逻辑接口名，用于 hotplug 路由恢复与诊断。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:85
+msgid "WAN IPv6 Interfaces"
+msgstr "WAN IPv6 接口"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:86
+msgid "Primary IPv6 WAN UCI interface names monitored via hotplug to dynamically refresh LAN IPv6 Prefix Delegation (PD) prefixes in @local_v6."
+msgstr "主路由 IPv6 WAN 的 UCI 逻辑接口名，用于通过 hotplug 动态刷新 @local_v6 中的局域网 IPv6 PD 前缀。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:92
+#: htdocs/luci-static/resources/view/opensplit/overview.js:251
+#: htdocs/luci-static/resources/view/opensplit/overview.js:486
+msgid "Default Policy"
+msgstr "默认策略"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:93
+msgid "Fallback action when traffic matches neither a direct bypass device nor any split-routing rule."
+msgstr "当流量未命中直连设备及任何分流规则时的兜底路由动作。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:98
+#: htdocs/luci-static/resources/view/opensplit/overview.js:86
+#: htdocs/luci-static/resources/view/opensplit/overview.js:140
+#: htdocs/luci-static/resources/view/opensplit/overview.js:199
+msgid "Disabled"
+msgstr "已禁用"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:105
+msgid "Geo Feed Mirror"
+msgstr "Geo 规则源镜像"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:106
+msgid "Upstream mirror used to fetch MetaCubeX GeoIP and GeoSite lists."
+msgstr "用于下载 MetaCubeX GeoIP 和 GeoSite 列表的上游镜像源。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:107
+msgid "jsDelivr CDN (Recommended)"
+msgstr "jsDelivr CDN（推荐）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:108
+msgid "GitHub Raw"
+msgstr "GitHub 直连"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:109
+msgid "GH-Proxy Mirror"
+msgstr "GH-Proxy 加速镜像"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:110
+msgid "Custom Base URL"
+msgstr "自定义基础 URL"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:114
+msgid "Custom Geo Base URL"
+msgstr "自定义 Geo 基础 URL"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:115
+msgid "Base URL prefix expecting <base>/geoip/<tag>.list and <base>/geosite/<tag>.list."
+msgstr "自定义基础 URL 前缀，需提供 <base>/geoip/<tag>.list 与 <base>/geosite/<tag>.list。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:120
+msgid "Custom base URL is required when mirror is set to Custom."
+msgstr "当镜像源设为“自定义基础 URL”时，此项为必填。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:123
+msgid "Must be a valid http:// or https:// URL."
+msgstr "必须是有效的 http:// 或 https:// 网址。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:128
+msgid "Auto-Update Geo Lists"
+msgstr "定时自动更新 Geo 列表"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:129
+msgid "Automatically update GeoIP and GeoSite lists on schedule via cron."
+msgstr "通过 cron 按计划自动更新 GeoIP 和 GeoSite 规则列表。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:133
+msgid "Auto-Update Cron Schedule"
+msgstr "自动更新 Cron 表达式"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:134
+msgid "Standard 5-field cron expression (minute hour day month weekday). Default: 30 4 * * 1 (Monday 04:30)."
+msgstr "标准 5 字段 cron 表达式（分 时 日 月 周）。默认：30 4 * * 1（每周一 04:30）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:140
+msgid "Cron schedule cannot be empty."
+msgstr "Cron 表达式不能为空。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:144
+msgid "Cron schedule must contain exactly 5 space-separated fields."
+msgstr "Cron 表达式必须包含 5 个以空格分隔的字段。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:149
+msgid "GeoSite Dynamic Set Timeout"
+msgstr "GeoSite 动态集合超时"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:150
+msgid "nftables element timeout for IPs dynamically populated by dnsmasq-full nftset (e.g. 30m, 6h, 1d)."
+msgstr "dnsmasq-full nftset 动态写入 IP 的 nftables 集合元素过期时间（如 30m、6h、1d）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:159
+msgid "Must be a positive duration ending with s, m, h, or d (e.g. 6h)."
+msgstr "必须是以 s、m、h 或 d 结尾的正时长（例如 6h）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:164
+msgid "dnsmasq Config Directory"
+msgstr "dnsmasq 配置目录"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:165
+msgid "Set to \"auto\" to auto-detect OpenWrt 23.05/24.10 dnsmasq confdir, or specify an explicit directory path."
+msgstr "设为 \"auto\" 自动识别 OpenWrt 23.05/24.10 dnsmasq 配置目录，或手动指定目录路径。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:170
+msgid "Qualcomm Offload Stack Mode"
+msgstr "高通硬件加速栈模式"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:171
+msgid "Auto-detect distinguishes upstream PPE + NSS Wi-Fi (openwrt-ppe-nss, requires flow_offloading_hw=1) from classic NSS-ECM (qca-nss-ecm, requires flow_offloading=0). OpenSplit audits only and never mutates fw4 offload flags."
+msgstr "自动检测可区分上游 PPE + NSS Wi-Fi（openwrt-ppe-nss，需开启 flow_offloading_hw=1）与传统 NSS-ECM（qca-nss-ecm，需关闭 flow_offloading=0）。OpenSplit 仅做检查告警，绝不擅自改写 fw4 卸载开关。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:172
+msgid "Auto-detect (Recommended)"
+msgstr "自动检测（推荐）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:173
+msgid "PPE + NSS (openwrt-ppe-nss)"
+msgstr "PPE + NSS（openwrt-ppe-nss 上游架构）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:174
+msgid "Classic NSS-ECM (qca-nss-ecm)"
+msgstr "传统 NSS-ECM（qca-nss-ecm）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:175
+msgid "Generic OpenWrt"
+msgstr "通用 OpenWrt"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:176
+msgid "Disable NSS Checks"
+msgstr "关闭 NSS 自检"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:180
+msgid "Flush Gateway Flows on Failover"
+msgstr "故障切换时精准清理旁路流"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:181
+msgid "Immediately tear down stale conntrack/hardware flows carrying the failed gateway fwmark so traffic recovers to WAN without waiting for idle timeout. Direct WAN and Wi-Fi NSS flows stay intact."
+msgstr "网关故障时立即拆除携带该网关 fwmark 的陈旧 conntrack/硬件流，使连接无需等待空闲超时即可切回 WAN；直连 WAN 与 Wi-Fi NSS 加速流不受影响。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:185
+msgid "Flush Existing Flows on Failback"
+msgstr "恢复时强制切回存量流"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:186
+msgid "Disabled by default (gentle failback): existing direct connections remain uninterrupted while new connections immediately use the recovered gateway."
+msgstr "默认关闭（温和恢复）：正在进行的直连长连接不被打断，新建连接立即切回已恢复的旁路网关。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:191
+msgid "fwmark Bitmask"
+msgstr "fwmark 位掩码"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:192
+msgid "32-bit hex bitmask reserved for OpenSplit (default 0x00ff0000, bits 16-23, zero conflict with mwan3 0x3f00 and SQM 0x00ff)."
+msgstr "OpenSplit 专用的 32 位十六进制位掩码（默认 0x00ff0000，第 16-23 位，与 mwan3 0x3f00 及 SQM 0x00ff 零冲突）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:198
+msgid "Must be a non-zero 32-bit hexadecimal mask such as 0x00ff0000."
+msgstr "必须是非零的 32 位十六进制掩码（如 0x00ff0000）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:203
+msgid "Direct WAN Mark"
+msgstr "直连标记值"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:204
+msgid "Value within mark_mask stored in ct mark for explicitly classified direct-WAN connections (default 0x00fe0000)."
+msgstr "位于 mark_mask 内的值，用于记录已判定为直连 WAN 的连接 ct mark（默认 0x00fe0000）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:210
+msgid "Must be a non-zero 32-bit hexadecimal value such as 0x00fe0000."
+msgstr "必须是非零的 32 位十六进制值（如 0x00fe0000）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:216
+msgid "Direct mark must fall completely inside mark_mask."
+msgstr "直连标记值必须完全位于 mark_mask 掩码范围内。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:221
+msgid "Log Level"
+msgstr "日志级别"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:222
+msgid "Syslog verbosity (logger -t opensplit)."
+msgstr "系统日志详细程度（logger -t opensplit）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:223
+msgid "Error"
+msgstr "错误（Error）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:224
+msgid "Warning"
+msgstr "警告（Warning）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:225
+msgid "Info"
+msgstr "信息（Info）"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:226
+msgid "Debug"
+msgstr "调试（Debug）"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:42
+msgid "Never"
+msgstr "从未"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:80
+msgid "PPE + NSS"
+msgstr "PPE + NSS"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:83
+msgid "NSS-ECM"
+msgstr "NSS-ECM"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:88
+msgid "Generic"
+msgstr "通用栈"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:93
+#: htdocs/luci-static/resources/view/opensplit/overview.js:113
+msgid "UP"
+msgstr "在线"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:96
+msgid "DEGRADED"
+msgstr "降级"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:99
+#: htdocs/luci-static/resources/view/opensplit/overview.js:116
+msgid "DOWN"
+msgstr "离线"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:101
+msgid "DISABLED"
+msgstr "已禁用"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:108
+msgid "AUTO"
+msgstr "自动"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:110
+msgid "Auto (waiting for neighbor)"
+msgstr "自动查找（等待邻居上线）"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:113
+msgid "Not configured"
+msgstr "未配置"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:110
+msgid "UNKNOWN"
+msgstr "未知"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:134
+msgid "RTT: %s | OK: %d | Fail: %d | Failovers: %d"
+msgstr "延迟：%s | 成功：%d | 失败：%d | 切换：%d"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:149
+msgid "Direct WAN (fallback cycle)"
+msgstr "主路由 WAN 直连（回退环路保护）"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:154
+msgid "Failover -> %s (%s)"
+msgstr "已切换 -> %s (%s)"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:158
+msgid "Failover -> Direct WAN"
+msgstr "已切换 -> 主路由 WAN 直连"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:197
+msgid "Running"
+msgstr "运行中"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:201
+msgid "Stopped"
+msgstr "已停止"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:211
+msgid "Active: %s"
+msgstr "当前生效：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:234
+msgid "None detected"
+msgstr "未检测到"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:238
+msgid "Service Status"
+msgstr "服务状态"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:241
+msgid "PID: %d"
+msgstr "进程 PID：%d"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:243
+msgid "Active Offload Stack"
+msgstr "当前硬件加速栈"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:247
+msgid "Mode: %s"
+msgstr "模式：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:253
+msgid "Rules / Direct Devices"
+msgstr "规则数 / 直连设备数"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:254
+msgid "%d rules / %d bypass devices"
+msgstr "%d 条规则 / %d 台直连设备"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:260
+msgid "Direct WAN Traffic"
+msgstr "直连 WAN 流量"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:261
+#: htdocs/luci-static/resources/view/opensplit/overview.js:266
+msgid "%s (%d packets)"
+msgstr "%s（%d 个包）"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:265
+msgid "Gateway Split Traffic"
+msgstr "旁路分流流量"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:272
+msgid "LAN IPv6 PD Prefixes"
+msgstr "局域网 IPv6 PD 前缀"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:274
+msgid "Last Updated"
+msgstr "最后更新"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:286
+msgid "Gateway"
+msgstr "网关"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:287
+msgid "Status"
+msgstr "状态"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:288
+msgid "IPv4 Health"
+msgstr "IPv4 健康状态"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:289
+msgid "IPv6 Health"
+msgstr "IPv6 健康状态"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:290
+#: htdocs/luci-static/resources/view/opensplit/overview.js:520
+msgid "Effective Target"
+msgstr "当前生效目标"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:291
+msgid "Table / Mark"
+msgstr "路由表 / 标记"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:292
+msgid "Last Switch"
+msgstr "最近切换时间"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:298
+msgid "No gateways active or configured yet. Configure a gateway in the Gateways tab and enable OpenSplit."
+msgstr "尚无活跃或已配置的旁路网关。请先在“旁路网关”页面完成配置并启用 OpenSplit。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:305
+msgid "single-arm"
+msgstr "单臂模式"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:305
+msgid "dedicated"
+msgstr "独立接口"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:310
+msgid "%s | %s | %s"
+msgstr "%s | %s | %s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:339
+msgid "Healthy"
+msgstr "健康"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:341
+msgid "Action Required"
+msgstr "需要处理"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:343
+msgid "Warnings"
+msgstr "存在警告"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:350
+msgid "OK"
+msgstr "正常"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:360
+msgid "Doctor Verdict"
+msgstr "体检结论"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:366
+msgid "Hardware Offloaded Flows"
+msgstr "硬件卸载流数量"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:370
+msgid "fw4 flow_offloading_hw"
+msgstr "fw4 硬件流卸载开关"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:371
+msgid "N/A"
+msgstr "不适用"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:372
+msgid "ath11k nss_offload / Wi-Fi NSS"
+msgstr "ath11k / Wi-Fi NSS 状态"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:374
+msgid "Active"
+msgstr "已激活"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:374
+msgid "Inactive"
+msgstr "未激活"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:379
+msgid "bridge-nf-call Guard"
+msgstr "bridge-nf-call 保护"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:380
+msgid "OK (0)"
+msgstr "正常（0）"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:381
+msgid "Stack Guidance"
+msgstr "架构指引"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:384
+msgid "openwrt-ppe-nss requires fw4 flow_offloading=1 & flow_offloading_hw=1, bridge-nf-call=0, and no NAT66."
+msgstr "openwrt-ppe-nss 架构要求开启 fw4 flow_offloading=1 与 flow_offloading_hw=1，保持 bridge-nf-call=0，且主路由禁止 NAT66。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:386
+msgid "Classic qca-nss-ecm requires fw4 flow_offloading=0 & flow_offloading_hw=0 to avoid nf_flow_table conflicts."
+msgstr "传统 qca-nss-ecm 架构要求关闭 fw4 flow_offloading=0 与 flow_offloading_hw=0，避免与 nf_flow_table 抢流冲突。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:387
+msgid "Standard OpenWrt routing stack detected. OpenSplit never modifies fw4 flowtable or offload flags."
+msgstr "检测到标准 OpenWrt 路由栈。OpenSplit 绝不修改 fw4 flowtable 或硬件卸载开关。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:393
+msgid "Level"
+msgstr "级别"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:394
+msgid "Check ID"
+msgstr "检查项"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:395
+msgid "Result"
+msgstr "检测结果"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:396
+msgid "Remediation"
+msgstr "修复建议"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:402
+msgid "No NSS audit details reported."
+msgstr "暂无 NSS 自检详情。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:429
+msgid "Geo Last Updated"
+msgstr "Geo 数据更新时间"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:431
+msgid "Active Mirror"
+msgstr "当前镜像源"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:433
+msgid "dnsmasq nftset"
+msgstr "dnsmasq nftset 支持"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:436
+msgid "Supported"
+msgstr "已支持"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:437
+msgid "Unsupported"
+msgstr "不支持"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:443
+msgid "Geo Set"
+msgstr "Geo 集合名称"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:444
+msgid "IPv4 CIDRs"
+msgstr "IPv4 网段数"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:445
+msgid "IPv6 CIDRs"
+msgstr "IPv6 网段数"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:446
+msgid "Domains"
+msgstr "域名数"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:452
+msgid "No GeoIP/GeoSite sets cached yet. Click \"Update Geo Now\" to download lists."
+msgstr "尚未缓存 GeoIP/GeoSite 集合，请点击“立即更新 Geo”下载规则列表。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:478
+msgid "Route test failed"
+msgstr "路由测试失败"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:482
+msgid "Gateway Anti-Loop"
+msgstr "旁路网关防环路放行"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:483
+msgid "Local / Reserved / LAN PD"
+msgstr "本地 / 保留网段 / LAN PD"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:484
+msgid "Per-Device Direct Bypass"
+msgstr "按设备直连绕过"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:485
+msgid "Split-Routing Rule"
+msgstr "分流规则命中"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:490
+#: htdocs/luci-static/resources/view/opensplit/overview.js:494
+#: htdocs/luci-static/resources/view/opensplit/rules.js:100
+#: htdocs/luci-static/resources/view/opensplit/rules.js:107
+msgid "Direct WAN"
+msgstr "主路由 WAN 直连"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:499
+msgid "Target / Resolved IP"
+msgstr "目标 / 解析 IP"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:508
+msgid "Matched Stage / Rule"
+msgstr "命中阶段 / 规则"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:516
+msgid "Configured Target"
+msgstr "配置目标"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:524
+msgid "Failover Active"
+msgstr "故障切换生效中"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:524
+msgid "Normal"
+msgstr "正常"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:528
+msgid "fwmark / Routing Table"
+msgstr "fwmark / 路由表"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:536
+msgid "Kernel Route Path"
+msgstr "内核路由路径"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:572
+msgid "Geo update triggered."
+msgstr "已触发 Geo 列表更新。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:575
+msgid "Failed to update Geo lists: %s"
+msgstr "更新 Geo 列表失败：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:578
+msgid "Update Geo Now"
+msgstr "立即更新 Geo"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:586
+msgid "OpenSplit reloaded."
+msgstr "OpenSplit 已重载。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:589
+msgid "Failed to reload OpenSplit: %s"
+msgstr "重载 OpenSplit 失败：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:592
+msgid "Reload Service"
+msgstr "重载服务"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:600
+msgid "Refresh NSS Audit"
+msgstr "刷新 NSS 体检"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:611
+msgid "Optional Source IP"
+msgstr "可选源 IP"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:617
+msgid "Optional Source MAC"
+msgstr "可选源 MAC"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:632
+#: htdocs/luci-static/resources/view/opensplit/rules.js:154
+msgid "Port"
+msgstr "端口"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:642
+msgid "Please enter a destination IPv4, IPv6, or domain name."
+msgstr "请输入目标 IPv4、IPv6 地址或域名。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:656
+msgid "Route test error: %s"
+msgstr "路由测试出错：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:664
+msgid "Test Route"
+msgstr "测试路由"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:676
+msgid "OpenSplit Overview"
+msgstr "OpenSplit 运行概览"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:678
+msgid "Pure Layer-3 Policy-Based Routing gateway split-routing engine with dual-stack failover and Qualcomm PPE/NSS hardware offload preservation."
+msgstr "纯三层策略路由（L3 PBR）网关分流引擎，支持双栈故障切换与高通 PPE/NSS 硬件加速无损兼容。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:687
+msgid "Service & Runtime Status"
+msgstr "服务与运行状态"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:692
+msgid "Gateway Health & Dual-Stack Failover"
+msgstr "旁路网关健康与双栈故障切换"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:697
+msgid "Qualcomm NSS / Wi-Fi NSS Health Doctor"
+msgstr "高通 NSS / Wi-Fi NSS 健康体检"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:702
+msgid "GeoIP / GeoSite Database"
+msgstr "GeoIP / GeoSite 规则数据库"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:707
+msgid "Interactive Route Tester"
+msgstr "交互式路由测试器"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:709
+msgid "Simulate how OpenSplit classifies a destination IPv4/IPv6 address or domain and inspect the effective failover target and kernel route."
+msgstr "模拟 OpenSplit 对目标 IPv4/IPv6 地址或域名的分类结果，并查看当前生效的故障切换目标与内核路由路径。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:14
+msgid "Invalid empty port entry."
+msgstr "端口列表中存在空项。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:21
+msgid "Port range must be within 1-65535 with start <= end."
+msgstr "端口范围必须在 1-65535 内，且起始端口不得大于结束端口。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:26
+msgid "Port number must be between 1 and 65535."
+msgstr "端口号必须在 1 至 65535 之间。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:29
+msgid "Invalid port expression. Use single ports (443), comma lists (80,443), or ranges (8000-8999)."
+msgstr "无效的端口格式，请使用单个端口（443）、逗号列表（80,443）或端口范围（8000-8999）。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:62
+msgid "Split-Routing Rules"
+msgstr "分流规则"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:63
+msgid "Rules are evaluated in ascending Priority order after Per-Device Direct Bypass. Filter dimensions combine with AND (Source AND Protocol AND Port AND Destination), while selectors inside Destination combine with OR (e.g. GeoIP cn OR GeoSite cn)."
+msgstr "规则在“按设备直连绕过”之后按优先级数值从小到大依次匹配。不同维度之间为“且（AND）”关系（源 且 协议 且 端口 且 目标），而目标匹配内的多个选择器之间为“或（OR）”关系（如 GeoIP cn 或 GeoSite cn）。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:65
+msgid "Routing Rules"
+msgstr "路由规则列表"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:70
+msgid "Add Rule"
+msgstr "添加规则"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:73
+msgid "Edit Rule: %s"
+msgstr "编辑规则：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:73
+msgid "Edit Rule"
+msgstr "编辑规则"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:77
+msgid "Destination Match"
+msgstr "目标匹配"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:78
+msgid "Source Match"
+msgstr "源地址匹配"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:89
+msgid "Lower numbers are evaluated earlier."
+msgstr "数值越小，越优先匹配。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:94
+msgid "Rule Name"
+msgstr "规则名称"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:98
+msgid "Action"
+msgstr "动作"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:99
+msgid "Direct routes traffic via main WAN (full hardware offload); Gateway routes traffic via the selected bypass gateway."
+msgstr "“直连”走主路由 WAN（满速硬件卸载）；“走旁路网关”转发至下方指定的旁路网关。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:101
+msgid "Route via Gateway"
+msgstr "走旁路网关"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:111
+msgid "Gateway (Unassigned)"
+msgstr "旁路网关（未指定）"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:113
+msgid "Gateway: %s"
+msgstr "旁路网关：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:116
+msgid "Target Gateway"
+msgstr "目标旁路网关"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:117
+msgid "Bypass gateway to route matching traffic to when Action is \"Route via Gateway\"."
+msgstr "当动作为“走旁路网关”时，匹配流量将转发至该网关。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:128
+msgid "Target Gateway is required when Action is \"Route via Gateway\"."
+msgstr "当动作为“走旁路网关”时，必须选择目标旁路网关。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:133
+msgid "Protocol"
+msgstr "协议"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:134
+msgid "Layer-4 protocol filter. When Destination Ports are set with \"All\", OpenSplit automatically matches TCP and UDP."
+msgstr "传输层协议过滤。当设为“全部”且填写了目标端口时，将自动匹配 TCP 与 UDP。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:135
+msgid "All"
+msgstr "全部"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:144
+msgid "Destination Summary"
+msgstr "目标条件摘要"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:151
+msgid "Domain"
+msgstr "域名"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:161
+msgid "Any Destination"
+msgstr "任意目标"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:165
+msgid "Source Summary"
+msgstr "源条件摘要"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:176
+msgid "Any Source"
+msgstr "任意源地址"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:180
+msgid "GeoIP Tags / Sources"
+msgstr "GeoIP 标签 / 来源"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:181
+msgid "GeoIP tags (e.g. cn, private, us, jp, telegram), local files (file:/etc/opensplit/list.txt), or direct URLs (url:https://...)."
+msgstr "支持 GeoIP 标签（如 cn、private、us、jp、telegram）、本地文件（file:/etc/opensplit/list.txt）或直连 URL（url:https://...）。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:188
+msgid "GeoSite Tags / Sources"
+msgstr "GeoSite 标签 / 来源"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:189
+msgid "GeoSite domain lists populated dynamically via dnsmasq-full nftset (e.g. cn, geolocation-!cn, openai, google, netflix), or file:/ url: sources."
+msgstr "通过 dnsmasq-full nftset 动态填充的 GeoSite 域名列表（如 cn、geolocation-!cn、openai、google、netflix），亦支持 file: 或 url: 来源。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:196
+msgid "Custom Domains"
+msgstr "自定义域名"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:197
+msgid "Inline domain suffixes (e.g. openai.com, claude.ai) compiled into per-rule dnsmasq nftset directives."
+msgstr "自定义域名后缀（如 openai.com、claude.ai），会自动编译为规则专属的 dnsmasq nftset 指令。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:202
+msgid "Destination IPv4 / CIDR"
+msgstr "目标 IPv4 / CIDR"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:203
+msgid "Match destination IPv4 addresses or CIDR subnets."
+msgstr "匹配目标 IPv4 地址或 CIDR 网段。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:209
+msgid "Destination IPv6 / CIDR"
+msgstr "目标 IPv6 / CIDR"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:210
+msgid "Match destination IPv6 addresses or CIDR prefixes."
+msgstr "匹配目标 IPv6 地址或 CIDR 前缀。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:216
+msgid "Destination Ports"
+msgstr "目标端口"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:217
+msgid "Single port (443), comma list (80,443), or range (8000-8999)."
+msgstr "单个端口（443）、逗号列表（80,443）或端口范围（8000-8999）。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:226
+msgid "Source MAC Addresses"
+msgstr "源 MAC 地址"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:227
+msgid "Match traffic originating from these LAN client MAC addresses (covers IPv4 + IPv6)."
+msgstr "匹配来自指定局域网终端 MAC 地址的流量（同时覆盖 IPv4 与 IPv6）。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:233
+msgid "Source IPv4 / CIDR"
+msgstr "源 IPv4 / CIDR"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:234
+msgid "Match traffic originating from these IPv4 addresses or subnets."
+msgstr "匹配来自指定 IPv4 地址或网段的流量。"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:240
+msgid "Source IPv6 / CIDR"
+msgstr "源 IPv6 / CIDR"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:241
+msgid "Match traffic originating from these IPv6 addresses or prefixes."
+msgstr "匹配来自指定 IPv6 地址或前缀的流量。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:285
+msgid "%d packets"
+msgstr "%d 个包"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:309
+msgid "Direct WAN vs Gateway traffic share"
+msgstr "直连 WAN 与旁路分流流量占比"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:317
+msgid "Direct WAN: %d%%"
+msgstr "直连 WAN：%d%%"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:321
+msgid "Gateway Split: %d%%"
+msgstr "旁路分流：%d%%"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:450
+msgid "All diagnostic checks (%d)"
+msgstr "展开全部 %d 项详细诊断"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:458
+msgid "%d OK / %d Warn / %d Error"
+msgstr "%d 通过 / %d 警告 / %d 错误"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:728
+msgid "Optional source filters (Source IP / Source MAC)"
+msgstr "高级源条件筛选（可选源 IP / 源 MAC）"
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:272
+msgid "Match Order"
+msgstr "匹配顺序"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:176
+msgid "RTT: %s"
+msgstr "延迟：%s"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:178
+msgid "Fail: %d"
+msgstr "失败：%d"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:181
+msgid "Failovers: %d"
+msgstr "切换：%d"

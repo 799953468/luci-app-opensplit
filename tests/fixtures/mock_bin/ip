@@ -1,0 +1,122 @@
+#!/bin/sh
+# Mock `ip` (iproute2) CLI for automated testing
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "ip $*" >> "$OPENSPLIT_MOCK_LOG"
+
+FAMILY="4"
+ARGS=""
+for a in "$@"; do
+    case "$a" in
+        -4) FAMILY="4" ;;
+        -6) FAMILY="6" ;;
+        -o|-j|-br|-s|-d) ;;
+        *) ARGS="$ARGS $a" ;;
+    esac
+done
+
+# Trim leading space
+ARGS="${ARGS# }"
+OBJ="${ARGS%% *}"
+REST="${ARGS#"$OBJ"}"
+REST="${REST# }"
+
+case "$OBJ" in
+    neigh|neighbor|n)
+        if [ -n "${OPENSPLIT_MOCK_IP_NEIGH:-}" ] && [ -f "$OPENSPLIT_MOCK_IP_NEIGH" ]; then
+            grep "^v${FAMILY}:" "$OPENSPLIT_MOCK_IP_NEIGH" | sed "s/^v${FAMILY}://"
+            exit 0
+        fi
+        if [ "$FAMILY" = "4" ]; then
+            cat <<'EOF'
+192.168.1.100 dev br-lan lladdr aa:bb:cc:dd:ee:01 REACHABLE
+192.168.1.50 dev br-lan lladdr 11:22:33:44:55:66 STALE
+192.168.1.60 dev br-lan lladdr 22:33:44:55:66:77 REACHABLE
+10.10.10.2 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE
+EOF
+        else
+            cat <<'EOF'
+240e:3b4:1234:5600::100 dev br-lan lladdr aa:bb:cc:dd:ee:01 REACHABLE
+fe80::a8bb:ccff:fedd:ee01 dev br-lan lladdr aa:bb:cc:dd:ee:01 STALE
+240e:3b4:1234:5600:1a2b:3c4d:5e6f:7788 dev br-lan lladdr 11:22:33:44:55:66 REACHABLE
+fe80::2e0:4cff:fe68:1234 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE
+EOF
+        fi
+        exit 0
+        ;;
+    addr|address|a)
+        if [ "$FAMILY" = "6" ]; then
+            prefix="${OPENSPLIT_MOCK_LAN_PD:-240e:3b4:1234:5600::1/64}"
+            echo "2: br-lan    inet6 ${prefix} scope global dynamic noprefixroute"
+            echo "2: br-lan    inet6 fe80::1/64 scope link"
+        else
+            echo "2: br-lan    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan"
+        fi
+        exit 0
+        ;;
+    route|r)
+        SUB="${REST%% *}"
+        case "$SUB" in
+            get)
+                # Extract destination (first non-flag token after get)
+                dst=$(echo "$REST" | awk '{print $2}')
+                case "$REST" in
+                    *"mark 0x00010000"*|*"mark 0x10000"*|*"mark 65536"*)
+                        if [ "$FAMILY" = "6" ]; then
+                            echo "${dst} via fe80::2e0:4cff:fe68:1234 dev lan4 table 201 src fd00:10:10::1 metric 1024"
+                        else
+                            echo "${dst} via 10.10.10.2 dev lan4 table 201 src 10.10.10.1 uid 0"
+                        fi
+                        ;;
+                    *"mark 0x00020000"*|*"mark 0x20000"*|*"mark 131072"*)
+                        if [ "$FAMILY" = "6" ]; then
+                            echo "${dst} via fd00:10:20::2 dev lan3 table 202 src fd00:10:20::1 metric 1024"
+                        else
+                            echo "${dst} via 10.10.20.2 dev lan3 table 202 src 10.10.20.1 uid 0"
+                        fi
+                        ;;
+                    *)
+                        if [ "$FAMILY" = "6" ]; then
+                            echo "${dst} via fe80::1 dev eth0 src 240e:3b4:1234:5600::1 metric 1024"
+                        else
+                            echo "${dst} via 198.51.100.1 dev eth0 src 198.51.100.10 uid 0"
+                        fi
+                        ;;
+                esac
+                exit 0
+                ;;
+            show|list)
+                if [ -n "${OPENSPLIT_MOCK_IP_ROUTES:-}" ] && [ -f "$OPENSPLIT_MOCK_IP_ROUTES" ]; then
+                    cat "$OPENSPLIT_MOCK_IP_ROUTES"
+                fi
+                exit 0
+                ;;
+            *)
+                exit 0
+                ;;
+        esac
+        ;;
+    rule|ru)
+        SUB="${REST%% *}"
+        case "$SUB" in
+            show|list|"")
+                echo "0:	from all lookup local"
+                if [ -n "${OPENSPLIT_MOCK_IP_RULES:-}" ] && [ -f "$OPENSPLIT_MOCK_IP_RULES" ]; then
+                    grep "^v${FAMILY}:" "$OPENSPLIT_MOCK_IP_RULES" | sed "s/^v${FAMILY}://"
+                fi
+                echo "32766:	from all lookup main"
+                echo "32767:	from all lookup default"
+                exit 0
+                ;;
+            *)
+                exit 0
+                ;;
+        esac
+        ;;
+    link|l)
+        echo "2: br-lan: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP"
+        echo "3: lan4: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP"
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

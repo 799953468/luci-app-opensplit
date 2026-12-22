@@ -1,0 +1,6 @@
+#!/bin/sh
+# Mock `logger` CLI
+if [ -n "${OPENSPLIT_MOCK_SYSLOG:-}" ]; then
+    echo "$*" >> "$OPENSPLIT_MOCK_SYSLOG"
+fi
+exit 0

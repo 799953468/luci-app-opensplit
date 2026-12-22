@@ -1,0 +1,53 @@
+{
+	"admin/network/opensplit": {
+		"title": "OpenSplit",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-opensplit" ],
+			"uci": { "opensplit": true }
+		}
+	},
+	"admin/network/opensplit/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "opensplit/overview"
+		}
+	},
+	"admin/network/opensplit/general": {
+		"title": "General",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "opensplit/general"
+		}
+	},
+	"admin/network/opensplit/gateways": {
+		"title": "Gateways",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "opensplit/gateways"
+		}
+	},
+	"admin/network/opensplit/rules": {
+		"title": "Split Rules",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "opensplit/rules"
+		}
+	},
+	"admin/network/opensplit/devices": {
+		"title": "Direct Devices",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "opensplit/devices"
+		}
+	}
+}

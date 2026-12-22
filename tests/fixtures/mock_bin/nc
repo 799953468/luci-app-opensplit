@@ -1,0 +1,47 @@
+#!/bin/sh
+# Mock `nc` (netcat) CLI for watchdog TCP probes
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "nc $*" >> "$OPENSPLIT_MOCK_LOG"
+
+FAMILY="v4"
+HOST=""
+PORT=""
+prev=""
+for a in "$@"; do
+    case "$prev" in
+        -w|-p|-s|-I)
+            prev=""
+            continue
+            ;;
+    esac
+    case "$a" in
+        -6) FAMILY="v6" ;;
+        -4) FAMILY="v4" ;;
+        -w|-p|-s|-I) prev="$a" ;;
+        -*) ;;
+        *)
+            if [ -z "$HOST" ]; then
+                HOST="$a"
+            else
+                PORT="$a"
+            fi
+            ;;
+    esac
+done
+case "$HOST" in
+    *:*) FAMILY="v6" ;;
+esac
+HOST="${HOST%%\%*}"
+TARGET="$HOST"
+[ -n "$PORT" ] && TARGET="${HOST}:${PORT}"
+
+DIR="$(dirname "$0")"
+# Try host:port first, then host
+if "$DIR/_probe_check" nc "$FAMILY" "$TARGET"; then
+    if "$DIR/_probe_check" nc "$FAMILY" "$HOST"; then
+        exit 0
+    else
+        exit 1
+    fi
+else
+    exit 1
+fi

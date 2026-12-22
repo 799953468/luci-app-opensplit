@@ -1,0 +1,18 @@
+{
+	"luci-app-opensplit": {
+		"description": "Grant access to OpenSplit configuration and runtime status",
+		"read": {
+			"uci": [ "opensplit", "network", "firewall" ],
+			"ubus": {
+				"opensplit": [ "status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors" ],
+				"network.interface": [ "dump" ]
+			}
+		},
+		"write": {
+			"uci": [ "opensplit" ],
+			"ubus": {
+				"opensplit": [ "update_geo", "reload" ]
+			}
+		}
+	}
+}

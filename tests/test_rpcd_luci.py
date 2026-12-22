@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Tests for rpcd/opensplit backend, LuCI manifests/views, and OpenWrt packaging alignment."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_helpers import REPO_ROOT, SandboxEnv, to_posix_path
+
+
+class TestRpcdLuciAndPackaging(unittest.TestCase):
+    """Tests rpcd methods, input-injection defense, LuCI contracts, and Makefile/install alignment."""
+
+    def _call_rpcd(self, sb: SandboxEnv, action: str, method: str = "", payload: dict | None = None) -> tuple[int, str, str]:
+        rpcd_bin = to_posix_path(REPO_ROOT / "files" / "usr" / "libexec" / "rpcd" / "opensplit")
+        if action == "list":
+            return sb.run_bash(f'sh "{rpcd_bin}" list')
+        stdin_text = json.dumps(payload or {})
+        return sb.run_bash(f'sh "{rpcd_bin}" call "{method}"', stdin_text=stdin_text)
+
+    # ------------------------------------------------------------------
+    # 1. rpcd list & call contracts
+    # ------------------------------------------------------------------
+    def test_rpcd_list_schema(self) -> None:
+        with SandboxEnv() as sb:
+            rc, out, err = self._call_rpcd(sb, "list")
+            self.assertEqual(rc, 0, f"rpcd list failed:\n{out}\n{err}")
+            data = json.loads(out)
+            expected_methods = {"status", "nss_check", "update_geo", "test_route", "resolve_gateway_v6", "list_neighbors", "reload"}
+            self.assertEqual(set(data.keys()), expected_methods)
+
+    def test_rpcd_status_and_nss_check(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            # status
+            rc, out, err = self._call_rpcd(sb, "call", "status", {})
+            self.assertEqual(rc, 0, f"rpcd status failed:\n{out}\n{err}")
+            st = json.loads(out)
+            self.assertIn("running", st)
+            self.assertIn("gateways", st)
+            self.assertIn("nss", st)
+
+            # nss_check
+            rc, out, err = self._call_rpcd(sb, "call", "nss_check", {})
+            self.assertEqual(rc, 0, f"rpcd nss_check failed:\n{out}\n{err}")
+            nss = json.loads(out)
+            self.assertEqual(nss["detected_stack"], "ppe-nss")
+            self.assertEqual(nss["status"], "ok")
+            self.assertIn("checks", nss)
+
+    def test_rpcd_test_route_valid_and_injection_rejection(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            # Valid request
+            rc, out, err = self._call_rpcd(
+                sb,
+                "call",
+                "test_route",
+                {"target": "8.8.8.8", "src_ip": "192.168.1.50", "src_mac": "11:22:33:44:55:66", "port": 443, "proto": "tcp"},
+            )
+            self.assertEqual(rc, 0, f"rpcd test_route failed:\n{out}\n{err}")
+            res = json.loads(out)
+            self.assertEqual(res.get("target"), "8.8.8.8")
+            self.assertIn("effective_action", res)
+
+            # Malicious injection payloads MUST be rejected (not executed!)
+            marker_file = sb.root / "pwned_marker"
+            marker_posix = to_posix_path(marker_file)
+            bad_payloads = [
+                {"target": f"8.8.8.8; touch {marker_posix}"},
+                {"target": f"$(touch {marker_posix})"},
+                {"target": "8.8.8.8", "src_ip": f"1.1.1.1; touch {marker_posix}"},
+                {"target": "8.8.8.8", "src_mac": f"aa:bb:cc:dd:ee:01`touch {marker_posix}`"},
+                {"target": "8.8.8.8", "proto": f"tcp; touch {marker_posix}"},
+                {"target": "8.8.8.8", "port": f"443; touch {marker_posix}"},
+                {"target": ""},
+            ]
+            for payload in bad_payloads:
+                with self.subTest(payload=payload):
+                    rc, out, err = self._call_rpcd(sb, "call", "test_route", payload)
+                    self.assertFalse(
+                        marker_file.exists(),
+                        f"COMMAND INJECTION EXECUTED for payload {payload}!",
+                    )
+                    # Response must still be valid JSON reporting error/ok=false
+                    if out.strip():
+                        resp = json.loads(out)
+                        self.assertTrue(
+                            ("error" in resp) or (resp.get("ok") is False),
+                            f"Expected error JSON for invalid input {payload}, got: {resp}",
+                        )
+                    else:
+                        self.assertNotEqual(rc, 0, f"Expected non-zero rc or error JSON for {payload}")
+
+    def test_rpcd_list_neighbors(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            rc, out, err = self._call_rpcd(sb, "call", "list_neighbors", {})
+            self.assertEqual(rc, 0, f"rpcd list_neighbors failed:\n{out}\n{err}")
+            data = json.loads(out)
+            self.assertIn("devices", data)
+            self.assertIsInstance(data["devices"], list)
+
+            by_mac = {d["mac"].lower(): d for d in data["devices"]}
+            # From dhcp.leases + ip -4/-6 neigh
+            self.assertIn("aa:bb:cc:dd:ee:01", by_mac)
+            nas = by_mac["aa:bb:cc:dd:ee:01"]
+            self.assertEqual(nas["hostname"], "Home-NAS")
+            self.assertIn("192.168.1.100", nas["ipv4"])
+            self.assertTrue(
+                any(ip6.startswith("240e:3b4:1234:5600::100") for ip6 in nas["ipv6"]),
+                f"Expected IPv6 GUA merged for NAS: {nas}",
+            )
+            self.assertGreaterEqual(len(nas.get("ipv6_suffixes", [])), 1)
+
+            # From dhcp.leases + ip -6 neigh privacy address
+            self.assertIn("11:22:33:44:55:66", by_mac)
+            iphone = by_mac["11:22:33:44:55:66"]
+            self.assertEqual(iphone["hostname"], "iPhone-16")
+            self.assertIn("192.168.1.50", iphone["ipv4"])
+
+    def test_rpcd_resolve_gateway_v6_valid_and_injection_rejection(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            # Valid lookup from default mock neighbor table (10.10.10.2 -> fe80::2e0:4cff:fe68:1234 on lan4)
+            rc, out, err = self._call_rpcd(
+                sb,
+                "call",
+                "resolve_gateway_v6",
+                {"ipv4": "10.10.10.2", "iface": "lan4", "mac": ""},
+            )
+            self.assertEqual(rc, 0, f"rpcd resolve_gateway_v6 failed:\n{out}\n{err}")
+            res = json.loads(out)
+            self.assertTrue(res.get("ok"), f"Expected ok=true: {res}")
+            self.assertEqual(res.get("ipv6"), "fe80::2e0:4cff:fe68:1234")
+            self.assertEqual(res.get("scope"), "link-local")
+            self.assertEqual(res.get("iface"), "lan4")
+            self.assertEqual(res.get("mac"), "00:e0:4c:68:12:34")
+
+            # Injection payloads MUST be rejected
+            marker_file = sb.root / "pwned_v6_marker"
+            marker_posix = to_posix_path(marker_file)
+            bad_payloads = [
+                {"ipv4": f"10.10.10.2; touch {marker_posix}"},
+                {"ipv4": f"$(touch {marker_posix})"},
+                {"ipv4": "10.10.10.2", "iface": f"lan4; touch {marker_posix}"},
+                {"ipv4": "10.10.10.2", "iface": "-rf"},
+                {"ipv4": "10.10.10.2", "mac": f"00:e0:4c:68:12:34`touch {marker_posix}`"},
+                {"ipv4": ""},
+            ]
+            for payload in bad_payloads:
+                with self.subTest(payload=payload):
+                    rc, out, err = self._call_rpcd(sb, "call", "resolve_gateway_v6", payload)
+                    self.assertFalse(marker_file.exists(), f"COMMAND INJECTION EXECUTED for {payload}!")
+                    resp = json.loads(out)
+                    self.assertFalse(resp.get("ok"))
+                    self.assertIn("error", resp)
+
+    def test_rpcd_reload_and_update_geo(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            rc, out, err = self._call_rpcd(sb, "call", "reload", {})
+            self.assertEqual(rc, 0, f"rpcd reload failed:\n{out}\n{err}")
+            r = json.loads(out)
+            self.assertTrue(r.get("ok"), f"Expected ok=true from reload: {r}")
+
+            rc, out, err = self._call_rpcd(sb, "call", "update_geo", {"force": True, "async": False})
+            self.assertEqual(rc, 0, f"rpcd update_geo failed:\n{out}\n{err}")
+            u = json.loads(out)
+            self.assertTrue(u.get("ok"), f"Expected ok=true from update_geo: {u}")
+
+    # ------------------------------------------------------------------
+    # 2. LuCI menu.d & acl.d contract alignment
+    # ------------------------------------------------------------------
+    def test_luci_menu_and_acl_contracts(self) -> None:
+        menu_path = REPO_ROOT / "luci-app-opensplit" / "root" / "usr" / "share" / "luci" / "menu.d" / "luci-app-opensplit.json"
+        acl_path = REPO_ROOT / "luci-app-opensplit" / "root" / "usr" / "share" / "rpcd" / "acl.d" / "luci-app-opensplit.json"
+        self.assertTrue(menu_path.is_file())
+        self.assertTrue(acl_path.is_file())
+
+        menu = json.loads(menu_path.read_text(encoding="utf-8"))
+        views_dir = REPO_ROOT / "luci-app-opensplit" / "htdocs" / "luci-static" / "resources" / "view"
+        for key in (
+            "admin/network/opensplit",
+            "admin/network/opensplit/overview",
+            "admin/network/opensplit/general",
+            "admin/network/opensplit/gateways",
+            "admin/network/opensplit/rules",
+            "admin/network/opensplit/devices",
+        ):
+            self.assertIn(key, menu, f"Missing LuCI menu entry {key}")
+            action = menu[key].get("action", {})
+            if action.get("type") == "view":
+                view_file = views_dir / (action["path"] + ".js")
+                self.assertTrue(view_file.is_file(), f"Menu references missing view JS: {view_file}")
+
+        acl = json.loads(acl_path.read_text(encoding="utf-8"))
+        self.assertIn("luci-app-opensplit", acl)
+        entry = acl["luci-app-opensplit"]
+        read_ubus = set(entry.get("read", {}).get("ubus", {}).get("opensplit", []))
+        write_ubus = set(entry.get("write", {}).get("ubus", {}).get("opensplit", []))
+        self.assertEqual(read_ubus, {"status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors"})
+        self.assertEqual(write_ubus, {"update_geo", "reload"})
+        self.assertIn("opensplit", entry.get("read", {}).get("uci", []))
+        self.assertIn("opensplit", entry.get("write", {}).get("uci", []))
+
+    # ------------------------------------------------------------------
+    # 3. Packaging alignment: Makefile, luci-app-opensplit/Makefile, install.sh, uninstall.sh
+    # ------------------------------------------------------------------
+    def test_makefile_and_scripts_file_alignment(self) -> None:
+        root_mk = REPO_ROOT / "Makefile"
+        luci_mk = REPO_ROOT / "luci-app-opensplit" / "Makefile"
+        install_sh = REPO_ROOT / "scripts" / "install.sh"
+        uninstall_sh = REPO_ROOT / "scripts" / "uninstall.sh"
+
+        for f in (root_mk, luci_mk, install_sh, uninstall_sh):
+            self.assertTrue(f.is_file(), f"Missing packaging file: {f}")
+
+        root_mk_text = root_mk.read_text(encoding="utf-8")
+        luci_mk_text = luci_mk.read_text(encoding="utf-8")
+        install_text = install_sh.read_text(encoding="utf-8")
+        uninstall_text = uninstall_sh.read_text(encoding="utf-8")
+
+        # Every file under files/ MUST be referenced in root Makefile, install.sh, and uninstall.sh
+        actual_core_files = sorted(
+            p.relative_to(REPO_ROOT / "files").as_posix()
+            for p in (REPO_ROOT / "files").rglob("*")
+            if p.is_file()
+        )
+        self.assertGreaterEqual(len(actual_core_files), 12, "Expected core files under files/")
+
+        for rel in actual_core_files:
+            with self.subTest(core_file=rel):
+                self.assertIn(rel, root_mk_text, f"Root Makefile missing file: files/{rel}")
+                base = Path(rel).name
+                self.assertIn(base, install_text, f"scripts/install.sh missing file: {rel}")
+                self.assertIn(base, uninstall_text, f"scripts/uninstall.sh missing cleanup for: {rel}")
+
+        # Ensure root Makefile does not reference non-existent files under ./files/
+        for m in re.finditer(r"\./files/([A-Za-z0-9_./-]+)", root_mk_text):
+            ref = m.group(1)
+            self.assertTrue(
+                (REPO_ROOT / "files" / ref).exists(),
+                f"Root Makefile references non-existent path: ./files/{ref}",
+            )
+
+        # Verify LuCI Makefile essentials
+        self.assertIn("luci.mk", luci_mk_text)
+        self.assertIn("LUCI_PKGARCH:=all", luci_mk_text)
+        self.assertIn("+opensplit", luci_mk_text)
+
+        # Verify staging install.sh --root <dir> --with-luci --skip-check and uninstall.sh --root <dir> --purge
+        with SandboxEnv() as sb, tempfile.TemporaryDirectory(prefix="opensplit_stage_") as stage_dir:
+            stage_posix = to_posix_path(stage_dir)
+            inst_posix = to_posix_path(install_sh)
+            uninst_posix = to_posix_path(uninstall_sh)
+
+            rc, out, err = sb.run_bash(f'sh "{inst_posix}" --root "{stage_posix}" --with-luci --skip-check')
+            self.assertEqual(rc, 0, f"install.sh --root failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+
+            stage_path = Path(stage_dir)
+            # Check every core file was installed into staging root
+            for rel in actual_core_files:
+                self.assertTrue(
+                    (stage_path / rel).is_file(),
+                    f"install.sh did not install core file: {rel}",
+                )
+
+            # Check every LuCI root/ and htdocs/ file was installed
+            luci_root_files = [
+                p.relative_to(REPO_ROOT / "luci-app-opensplit" / "root").as_posix()
+                for p in (REPO_ROOT / "luci-app-opensplit" / "root").rglob("*")
+                if p.is_file()
+            ]
+            for rel in luci_root_files:
+                self.assertTrue(
+                    (stage_path / rel).is_file(),
+                    f"install.sh --with-luci did not install LuCI root file: {rel}",
+                )
+
+            luci_htdocs_files = [
+                p.relative_to(REPO_ROOT / "luci-app-opensplit" / "htdocs").as_posix()
+                for p in (REPO_ROOT / "luci-app-opensplit" / "htdocs").rglob("*")
+                if p.is_file()
+            ]
+            for rel in luci_htdocs_files:
+                self.assertTrue(
+                    (stage_path / "www" / rel).is_file(),
+                    f"install.sh --with-luci did not install LuCI htdocs file: www/{rel}",
+                )
+
+            # Now run uninstall.sh --root <stage> --purge and verify clean removal!
+            rc, out, err = sb.run_bash(f'sh "{uninst_posix}" --root "{stage_posix}" --purge')
+            self.assertEqual(rc, 0, f"uninstall.sh --root --purge failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+            for rel in actual_core_files:
+                self.assertFalse(
+                    (stage_path / rel).exists(),
+                    f"uninstall.sh --purge left behind core file: {rel}",
+                )
+            for rel in luci_root_files:
+                self.assertFalse(
+                    (stage_path / rel).exists(),
+                    f"uninstall.sh --purge left behind LuCI root file: {rel}",
+                )
+            for rel in luci_htdocs_files:
+                self.assertFalse(
+                    (stage_path / "www" / rel).exists(),
+                    f"uninstall.sh --purge left behind LuCI htdocs file: www/{rel}",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

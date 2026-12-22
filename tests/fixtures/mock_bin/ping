@@ -1,0 +1,38 @@
+#!/bin/sh
+# Mock `ping` CLI for watchdog tests
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "ping $*" >> "$OPENSPLIT_MOCK_LOG"
+
+FAMILY="v4"
+TARGET=""
+prev=""
+for a in "$@"; do
+    case "$prev" in
+        -c|-W|-w|-I|-i|-s|-t)
+            prev=""
+            continue
+            ;;
+    esac
+    case "$a" in
+        -6) FAMILY="v6" ;;
+        -4) FAMILY="v4" ;;
+        -c|-W|-w|-I|-i|-s|-t) prev="$a" ;;
+        -*) ;;
+        *) TARGET="$a" ;;
+    esac
+done
+case "$TARGET" in
+    *:*) FAMILY="v6" ;;
+esac
+# Strip %iface zone id if present
+TARGET="${TARGET%%\%*}"
+
+DIR="$(dirname "$0")"
+if "$DIR/_probe_check" ping "$FAMILY" "$TARGET"; then
+    echo "PING ${TARGET} (${TARGET}): 56 data bytes"
+    echo "64 bytes from ${TARGET}: seq=0 ttl=64 time=1.23 ms"
+    echo "1 packets transmitted, 1 packets received, 0% packet loss"
+    exit 0
+else
+    echo "1 packets transmitted, 0 packets received, 100% packet loss"
+    exit 1
+fi

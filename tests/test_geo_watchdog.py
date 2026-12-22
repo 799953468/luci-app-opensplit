@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Tests for geo.sh (download/normalization/dnsmasq-nftset) and
+watchdog.sh (hysteresis, dual-stack independent failover, chained fallback, recovery).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_helpers import FIXTURES_DIR, SandboxEnv, to_posix_path
+
+
+class TestGeoAndWatchdog(unittest.TestCase):
+    """End-to-end tests for GeoIP/GeoSite pipeline and Watchdog state machine."""
+
+    # ------------------------------------------------------------------
+    # 1. GeoIP / GeoSite download, file:/ lists, normalization & dnsmasq
+    # ------------------------------------------------------------------
+    def test_geo_update_http_and_file_and_dnsmasq_conf(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # Append a rule using file:/ custom IP & domain lists
+            custom_ips = to_posix_path(FIXTURES_DIR / "geo" / "custom_ips.txt")
+            custom_doms = to_posix_path(FIXTURES_DIR / "geo" / "custom_domains.txt")
+            extra_uci = (
+                "\nconfig rule 'custom_file_rule'\n"
+                "\toption name 'Custom File Rule'\n"
+                "\toption enabled '1'\n"
+                "\toption action 'direct'\n"
+                "\toption proto 'all'\n"
+                f"\tlist geoip 'file:{custom_ips}'\n"
+                f"\tlist geosite 'file:{custom_doms}'\n"
+                "\toption priority '15'\n"
+            )
+            with (sb.uci_dir / "opensplit").open("a", encoding="utf-8", newline="\n") as fh:
+                fh.write(extra_uci)
+
+            rc, out, err = sb.run_opensplit("update-geo --force")
+            self.assertEqual(rc, 0, f"update-geo failed (rc={rc}):\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+
+            # Verify GeoIP CN normalization (v4 & v6 split, comments/Clash stripped, deduped, invalids dropped)
+            v4_file = sb.geo_dir / "geoip_cn.v4"
+            v6_file = sb.geo_dir / "geoip_cn.v6"
+            self.assertTrue(v4_file.is_file(), f"Missing {v4_file}")
+            self.assertTrue(v6_file.is_file(), f"Missing {v6_file}")
+
+            v4_lines = [l.strip() for l in v4_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+            v6_lines = [l.strip() for l in v6_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+            self.assertIn("1.0.1.0/24", v4_lines)
+            self.assertIn("114.114.114.0/24", v4_lines)
+            self.assertIn("223.5.5.0/24", v4_lines)
+            self.assertIn("180.76.76.76/32", v4_lines)
+            self.assertEqual(len(v4_lines), len(set(v4_lines)), "Duplicate IPv4 CIDRs not deduplicated")
+            self.assertNotIn("not-an-ip", v4_lines)
+            self.assertNotIn("999.999.999.999/24", v4_lines)
+
+            self.assertIn("2400:3200::/32", v6_lines)
+            self.assertIn("240e::/20", v6_lines)
+            self.assertEqual(len(v6_lines), len(set(v6_lines)), "Duplicate IPv6 CIDRs not deduplicated")
+
+            # Verify GeoSite CN normalization
+            dom_file = sb.geo_dir / "geosite_cn.domains"
+            self.assertTrue(dom_file.is_file(), f"Missing {dom_file}")
+            doms = [l.strip() for l in dom_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+            for expected in ("baidu.com", "qq.com", "taobao.com", "jd.com", "www.163.com", "wechat.com", "bilibili.com"):
+                self.assertIn(expected, doms, f"Expected normalized domain {expected!r} in {doms}")
+            self.assertEqual(len(doms), len(set(doms)), "Duplicate domains not deduplicated")
+            for rejected in ("regexp:^ad\\..*\\.com$", "keyword:tracker", "DOMAIN-KEYWORD,analytics", "-invalid.com"):
+                self.assertNotIn(rejected, doms)
+
+            # Verify geolocation-!cn sanitized to geolocation_not_cn
+            overseas_dom_file = sb.geo_dir / "geosite_geolocation_not_cn.domains"
+            self.assertTrue(overseas_dom_file.is_file(), f"Missing {overseas_dom_file}")
+            overseas_doms = overseas_dom_file.read_text(encoding="utf-8").splitlines()
+            self.assertIn("google.com", overseas_doms)
+            self.assertIn("github.com", overseas_doms)
+
+            # Verify file:/ custom lists were normalized into geoip_custom_*.v4 / geosite_custom_*.domains
+            custom_v4_files = list(sb.geo_dir.glob("geoip_custom_*.v4"))
+            custom_dom_files = list(sb.geo_dir.glob("geosite_custom_*.domains"))
+            self.assertGreaterEqual(len(custom_v4_files), 1, "Expected normalized file:/ GeoIP cache")
+            self.assertGreaterEqual(len(custom_dom_files), 1, "Expected normalized file:/ GeoSite cache")
+            self.assertIn("198.51.100.0/24", custom_v4_files[0].read_text(encoding="utf-8"))
+            self.assertIn("example.org", custom_dom_files[0].read_text(encoding="utf-8"))
+
+            # Verify meta.json is valid JSON with expected structure
+            meta_path = sb.geo_dir / "meta.json"
+            self.assertTrue(meta_path.is_file(), "Expected meta.json in OPENSPLIT_GEO_DIR")
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.assertIn("sets", meta)
+            self.assertIn("geoip_cn", meta["sets"])
+            self.assertIn("geosite_cn", meta["sets"])
+
+            # Verify dnsmasq-full 90-opensplit-geosite.conf output
+            dnsmasq_conf = sb.dnsmasq_dir / "90-opensplit-geosite.conf"
+            self.assertTrue(dnsmasq_conf.is_file(), f"Expected {dnsmasq_conf}")
+            conf_text = dnsmasq_conf.read_text(encoding="utf-8")
+            self.assertIn(
+                "4#inet#opensplit#geosite_cn_v4,6#inet#opensplit#geosite_cn_v6",
+                conf_text,
+            )
+            self.assertIn("baidu.com", conf_text)
+            self.assertIn(
+                "4#inet#opensplit#geosite_geolocation_not_cn_v4,6#inet#opensplit#geosite_geolocation_not_cn_v6",
+                conf_text,
+            )
+            # Inline custom domain from rule overseas_proxy (openai.com / claude.ai)
+            self.assertIn("openai.com", conf_text)
+            self.assertIn("rule_overseas_proxy_dom_v4", conf_text)
+
+    def test_geo_dnsmasq_without_nftset_graceful(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            rc, out, err = sb.run_opensplit(
+                "update-geo --force",
+                env_overrides={"MOCK_DNSMASQ_NO_NFTSET": "1"},
+            )
+            self.assertEqual(rc, 0, f"update-geo should succeed gracefully without dnsmasq nftset:\n{out}\n{err}")
+            dnsmasq_conf = sb.dnsmasq_dir / "90-opensplit-geosite.conf"
+            self.assertFalse(dnsmasq_conf.exists(), "Should not write nftset conf when dnsmasq lacks nftset")
+
+    # ------------------------------------------------------------------
+    # 2. Watchdog Hysteresis, Independent IPv4/IPv6 Failover, Chained Fallback & Recovery
+    # ------------------------------------------------------------------
+    def _run_watchdog_once(self, sb: SandboxEnv) -> tuple[int, str, str]:
+        return sb.run_bash('sh "${OPENSPLIT_LIB_DIR}/watchdog.sh" --once')
+
+    def test_watchdog_hysteresis_independent_v6_chained_fallback_and_recovery(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # All probes healthy initially
+            sb.write_probe_state({"default": "up"})
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            # Cycle 0: healthy baseline
+            rc, out, err = self._run_watchdog_once(sb)
+            self.assertEqual(rc, 0, f"watchdog --once cycle 0 failed:\n{out}\n{err}")
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_main"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_main"]["v4"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_backup"]["status"], "up")
+
+            # --- Phase A: Independent IPv6 failure with hysteresis (fail_threshold=3) ---
+            # Fail ONLY gw_main IPv6 while gw_main IPv4 and gw_backup stay UP
+            sb.write_probe_state(
+                {
+                    "v4:10.10.10.2:7890": "up",
+                    "v4:10.10.10.2": "up",
+                    "v6:fe80::2e0:4cff:fe68:1234:7890": "down",
+                    "v6:fe80::2e0:4cff:fe68:1234": "down",
+                    "v4:10.10.20.2": "up",
+                    "v6:fd00:10:20::2": "up",
+                }
+            )
+            sb.clear_mock_log()
+
+            # Failure #1: must NOT trip
+            rc, out, err = self._run_watchdog_once(sb)
+            self.assertEqual(rc, 0, f"cycle 1 failed:\n{out}\n{err}")
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["consecutive_fails"], 1)
+
+            # Failure #2: must NOT trip
+            rc, out, err = self._run_watchdog_once(sb)
+            self.assertEqual(rc, 0, f"cycle 2 failed:\n{out}\n{err}")
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["consecutive_fails"], 2)
+
+            # Failure #3: MUST trip gw_main v6 -> down (gw_main v4 stays UP => degraded!)
+            rc, out, err = self._run_watchdog_once(sb)
+            self.assertEqual(rc, 0, f"cycle 3 failed:\n{out}\n{err}")
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_main"]["v4"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["status"], "down")
+            self.assertEqual(st["gateways"]["gw_main"]["status"], "degraded")
+            self.assertGreaterEqual(st["gateways"]["gw_main"]["v6"]["failover_count"], 1)
+
+            # Verify IPv6 rule deleted & conntrack -f ipv6 -D invoked, while IPv4 rule was NOT deleted
+            log_text = "\n".join(sb.read_mock_log())
+            self.assertRegex(log_text, r"ip -6 rule del .*fwmark 0x00010000")
+            self.assertRegex(log_text, r"conntrack -f ipv6 -D --mark 0x00010000/0x00ff0000")
+            self.assertNotRegex(log_text, r"ip -4 rule del .*fwmark 0x00010000")
+
+            # Verify latest nft failover swap chains gw_main v6 -> gw_backup (mark_gw_backup or 0x00020000)
+            latest_nft = sb.read_nft_applies()[-1]
+            self.assertIn("flush chain inet opensplit mark_gw_main", latest_nft)
+            self.assertTrue(
+                ("0x00020000" in latest_nft) or ("jump mark_gw_backup" in latest_nft),
+                f"Expected gw_main v6 to fail over to gw_backup:\n{latest_nft}",
+            )
+
+            # --- Phase B: Chained fallback (gw_backup v6 ALSO fails -> must fall back to direct!) ---
+            sb.write_probe_state(
+                {
+                    "v4:10.10.10.2:7890": "up",
+                    "v4:10.10.10.2": "up",
+                    "v6:fe80::2e0:4cff:fe68:1234:7890": "down",
+                    "v6:fe80::2e0:4cff:fe68:1234": "down",
+                    "v4:10.10.20.2": "up",
+                    "v6:fd00:10:20::2": "down",
+                }
+            )
+            for _ in range(3):
+                rc, out, err = self._run_watchdog_once(sb)
+                self.assertEqual(rc, 0, f"chained fallback cycle failed:\n{out}\n{err}")
+
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_backup"]["v6"]["status"], "down")
+            latest_nft = sb.read_nft_applies()[-1]
+            self.assertIn("jump action_direct", latest_nft)
+
+            # --- Phase C: Recovery hysteresis (recover_threshold=2) ---
+            sb.write_probe_state({"default": "up"})
+            sb.clear_mock_log()
+
+            # Success #1: must NOT recover yet
+            rc, out, err = self._run_watchdog_once(sb)
+            self.assertEqual(rc, 0, f"recovery cycle 1 failed:\n{out}\n{err}")
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["status"], "down")
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["consecutive_ok"], 1)
+
+            # Success #2: MUST recover both gw_main and gw_backup cleanly!
+            rc, out, err = self._run_watchdog_once(sb)
+            self.assertEqual(rc, 0, f"recovery cycle 2 failed:\n{out}\n{err}")
+            st = sb.read_state_json()
+            self.assertEqual(st["gateways"]["gw_main"]["v6"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_main"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_backup"]["v6"]["status"], "up")
+            self.assertEqual(st["gateways"]["gw_backup"]["status"], "up")
+
+            rec_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(rec_log, r"ip -6 rule add .*fwmark 0x00010000")
+
+    def test_watchdog_discovers_auto_ipv6_when_gateway_comes_online(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace("\toption ipv6 'fe80::2e0:4cff:fe68:1234'\n", "\toption ipv6 'auto'\n")
+            uci_txt = uci_txt.replace("\toption mac '00:e0:4c:68:12:34'\n", "")
+            uci_txt = uci_txt.replace("\toption check_target_v6 '[fe80::2e0:4cff:fe68:1234]:7890'\n", "")
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            neigh_file = sb.root / "neigh_dynamic.txt"
+            neigh_file.write_text("v4:10.10.10.2 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE\n", encoding="utf-8", newline="\n")
+            env_ov = {"OPENSPLIT_MOCK_IP_NEIGH": to_posix_path(neigh_file)}
+            sb.write_probe_state({"default": "up"})
+
+            # Start while IPv6 neighbor does not exist yet
+            rc, out, err = sb.run_opensplit("start", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+            st0 = sb.read_state_json()
+            self.assertTrue(st0["gateways"]["gw_main"]["ipv6_auto"])
+            self.assertEqual(st0["gateways"]["gw_main"]["ipv6"], "")
+
+            # Now IPv6 neighbor appears on lan4
+            neigh_file.write_text(
+                "v4:10.10.10.2 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE\n"
+                "v6:fe80::2e0:4cff:fe68:1234 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            sb.clear_mock_log()
+
+            rc, out, err = sb.run_bash('sh "${OPENSPLIT_LIB_DIR}/watchdog.sh" --once', env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"watchdog --once failed:\n{out}\n{err}")
+
+            st1 = sb.read_state_json()
+            self.assertTrue(st1["gateways"]["gw_main"]["ipv6_auto"])
+            self.assertEqual(st1["gateways"]["gw_main"]["ipv6"], "fe80::2e0:4cff:fe68:1234")
+            self.assertTrue(st1["gateways"]["gw_main"]["v6"]["configured"])
+            self.assertEqual(st1["gateways"]["gw_main"]["v6"]["status"], "up")
+
+            log_text = "\n".join(sb.read_mock_log())
+            self.assertRegex(log_text, r"ip -6 route replace default via fe80::2e0:4cff:fe68:1234 dev lan4 table 201")
+            self.assertRegex(log_text, r"ip -6 rule add .*fwmark 0x00010000/0x00ff0000 .*lookup 201")
+
+
+if __name__ == "__main__":
+    unittest.main()

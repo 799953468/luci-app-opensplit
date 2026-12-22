@@ -1,0 +1,4 @@
+# Custom domain list
++.example.org
+DOMAIN-SUFFIX,my-custom-site.net
+full:api.test.io

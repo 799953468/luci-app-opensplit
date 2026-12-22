@@ -1,0 +1,15 @@
+# Sample GeoSite CN list with mixed formats
+// Comment line
++.baidu.com
+.qq.com
+DOMAIN-SUFFIX,taobao.com
+DOMAIN,jd.com
+full:www.163.com
+WeChat.COM
+  bilibili.com  
+baidu.com
+regexp:^ad\..*\.com$
+keyword:tracker
+DOMAIN-KEYWORD,analytics
+bad domain with spaces
+-invalid.com

@@ -1,0 +1,97 @@
+#!/bin/sh
+# Mock `sysctl` CLI
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "sysctl $*" >> "$OPENSPLIT_MOCK_LOG"
+
+lookup_key() {
+    key="$1"
+    if [ -n "${OPENSPLIT_MOCK_SYSCTL_FILE:-}" ] && [ -f "$OPENSPLIT_MOCK_SYSCTL_FILE" ]; then
+        val=$(awk -F'=' -v k="$key" '$1 == k { print $2; found=1; exit } END { if (!found) exit 1 }' "$OPENSPLIT_MOCK_SYSCTL_FILE")
+        if [ $? -eq 0 ]; then
+            echo "$val"
+            return 0
+        fi
+    fi
+    case "$key" in
+        net.bridge.bridge-nf-call-iptables|net.bridge.bridge-nf-call-ip6tables|net.bridge.bridge-nf-call-arptables)
+            echo "0"
+            return 0
+            ;;
+        net.ipv4.ip_forward|net.ipv6.conf.all.forwarding)
+            echo "1"
+            return 0
+            ;;
+        net.ipv4.conf.*.send_redirects|net.ipv4.conf.*.accept_redirects|net.ipv6.conf.*.accept_redirects)
+            echo "0"
+            return 0
+            ;;
+        net.ipv4.conf.*.rp_filter)
+            echo "2"
+            return 0
+            ;;
+        net.ipv4.conf.*.src_valid_mark)
+            echo "1"
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+case "$1" in
+    -w)
+        shift
+        # Update mock sysctl file if present so subsequent reads see written values
+        if [ -n "${OPENSPLIT_MOCK_SYSCTL_FILE:-}" ] && [ -n "$1" ]; then
+            k="${1%%=*}"
+            v="${1#*=}"
+            tmp="${OPENSPLIT_MOCK_SYSCTL_FILE}.tmp"
+            if [ -f "$OPENSPLIT_MOCK_SYSCTL_FILE" ]; then
+                awk -F'=' -v k="$k" '$1 != k { print }' "$OPENSPLIT_MOCK_SYSCTL_FILE" > "$tmp"
+            else
+                : > "$tmp"
+            fi
+            echo "${k}=${v}" >> "$tmp"
+            mv "$tmp" "$OPENSPLIT_MOCK_SYSCTL_FILE"
+        fi
+        exit 0
+        ;;
+    -p)
+        shift
+        if [ -n "$1" ] && [ -f "$1" ] && [ -n "${OPENSPLIT_MOCK_SYSCTL_FILE:-}" ]; then
+            while IFS='=' read -r k v; do
+                k=$(echo "$k" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                v=$(echo "$v" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                case "$k" in ""|"#"*) continue ;; esac
+                tmp="${OPENSPLIT_MOCK_SYSCTL_FILE}.tmp"
+                if [ -f "$OPENSPLIT_MOCK_SYSCTL_FILE" ]; then
+                    awk -F'=' -v k="$k" '$1 != k { print }' "$OPENSPLIT_MOCK_SYSCTL_FILE" > "$tmp"
+                else
+                    : > "$tmp"
+                fi
+                echo "${k}=${v}" >> "$tmp"
+                mv "$tmp" "$OPENSPLIT_MOCK_SYSCTL_FILE"
+            done < "$1"
+        fi
+        exit 0
+        ;;
+    -n)
+        shift
+        lookup_key "$1"
+        exit $?
+        ;;
+    -e)
+        shift
+        if [ "$1" = "-n" ]; then
+            shift
+            lookup_key "$1"
+            exit $?
+        fi
+        exit 0
+        ;;
+    *)
+        val=$(lookup_key "$1") || exit 1
+        echo "$1 = $val"
+        exit 0
+        ;;
+esac

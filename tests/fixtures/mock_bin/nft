@@ -1,0 +1,117 @@
+#!/bin/sh
+# Mock `nft` CLI for automated testing
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "nft $*" >> "$OPENSPLIT_MOCK_LOG"
+
+record_nft_payload() {
+    src="$1"
+    if [ -n "${OPENSPLIT_MOCK_NFT_DIR:-}" ]; then
+        mkdir -p "$OPENSPLIT_MOCK_NFT_DIR"
+        seq_file="${OPENSPLIT_MOCK_NFT_DIR}/.seq"
+        n=0
+        [ -f "$seq_file" ] && n=$(cat "$seq_file")
+        n=$((n + 1))
+        echo "$n" > "$seq_file"
+        out="${OPENSPLIT_MOCK_NFT_DIR}/apply_${n}.nft"
+        if [ "$src" = "-" ]; then
+            cat > "$out"
+        else
+            cp "$src" "$out"
+        fi
+        if [ -n "${OPENSPLIT_MOCK_NFT_STREAM:-}" ]; then
+            printf '# --- APPLY %s ---\n' "$n" >> "$OPENSPLIT_MOCK_NFT_STREAM"
+            cat "$out" >> "$OPENSPLIT_MOCK_NFT_STREAM"
+            printf '\n' >> "$OPENSPLIT_MOCK_NFT_STREAM"
+        fi
+        # Mark opensplit table present if applied
+        if grep -q 'table inet opensplit' "$out" 2>/dev/null; then
+            touch "${OPENSPLIT_MOCK_NFT_DIR}/.table_loaded"
+        fi
+    else
+        if [ "$src" = "-" ]; then
+            cat >/dev/null
+        fi
+    fi
+}
+
+case "$1" in
+    -f)
+        record_nft_payload "$2"
+        exit 0
+        ;;
+    -c)
+        # check mode (-c -f <file>)
+        if [ "$2" = "-f" ] && [ "$3" = "-" ]; then
+            cat >/dev/null
+        fi
+        exit 0
+        ;;
+    list)
+        case "$*" in
+            *"list table inet fw4"*|*"list ruleset"*)
+                cat <<'EOF'
+table inet fw4 {
+	flowtable ft {
+		hook ingress priority filter
+		devices = { br-lan, eth0, lan4 }
+		flags offload
+	}
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade
+EOF
+                if [ "${MOCK_FW4_NAT66:-0}" = "1" ]; then
+                    echo "		meta nfproto ipv6 masquerade"
+                fi
+                cat <<'EOF'
+	}
+}
+EOF
+                exit 0
+                ;;
+            *"list table inet opensplit"*)
+                if [ -n "${OPENSPLIT_MOCK_NFT_TABLE:-}" ] && [ -f "$OPENSPLIT_MOCK_NFT_TABLE" ]; then
+                    cat "$OPENSPLIT_MOCK_NFT_TABLE"
+                    exit 0
+                fi
+                if [ -n "${OPENSPLIT_MOCK_NFT_DIR:-}" ] && [ ! -f "${OPENSPLIT_MOCK_NFT_DIR}/.table_loaded" ] && [ "${MOCK_NFT_FORCE_LOADED:-0}" != "1" ]; then
+                    echo "Error: No such file or directory" >&2
+                    exit 1
+                fi
+                cat <<'EOF'
+table inet opensplit {
+	chain action_direct {
+		ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter packets 1200 bytes 980000 accept
+	}
+	chain mark_gw_main {
+		meta nfproto ipv4 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter packets 350 bytes 420000 accept
+		meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter packets 50 bytes 60000 accept
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oifname @single_arm_ifaces icmpv6 type nd-redirect counter packets 0 bytes 0 drop
+	}
+}
+EOF
+                exit 0
+                ;;
+            *"list tables"*)
+                echo "table inet fw4"
+                if [ -n "${OPENSPLIT_MOCK_NFT_DIR:-}" ] && [ -f "${OPENSPLIT_MOCK_NFT_DIR}/.table_loaded" ]; then
+                    echo "table inet opensplit"
+                fi
+                exit 0
+                ;;
+        esac
+        exit 0
+        ;;
+    delete)
+        case "$*" in
+            *"delete table inet opensplit"*)
+                [ -n "${OPENSPLIT_MOCK_NFT_DIR:-}" ] && rm -f "${OPENSPLIT_MOCK_NFT_DIR}/.table_loaded"
+                ;;
+        esac
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

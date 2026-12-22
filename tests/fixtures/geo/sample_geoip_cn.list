@@ -1,0 +1,13 @@
+# Sample GeoIP CN list with mixed formats
+// C-style comment
+1.0.1.0/24
+IP-CIDR,114.114.114.0/24,no-resolve
+IP-CIDR,223.5.5.0/24
+1.0.1.0/24
+  180.76.76.76/32  
+IP-CIDR6,2400:3200::/32,no-resolve
+240e::/20
+2400:3200::/32
+not-an-ip
+999.999.999.999/24
+DOMAIN,should-be-ignored.com

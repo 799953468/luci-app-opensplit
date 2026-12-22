@@ -1,0 +1,46 @@
+#!/bin/sh
+# Mock `nslookup` CLI for watchdog DNS probes & test-route domain resolution
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "nslookup $*" >> "$OPENSPLIT_MOCK_LOG"
+
+QUERY=""
+SERVER=""
+for a in "$@"; do
+    case "$a" in
+        -*) ;;
+        *)
+            if [ -z "$QUERY" ]; then
+                QUERY="$a"
+            else
+                SERVER="$a"
+            fi
+            ;;
+    esac
+done
+
+if [ -n "$SERVER" ]; then
+    FAMILY="v4"
+    case "$SERVER" in *:*) FAMILY="v6" ;; esac
+    DIR="$(dirname "$0")"
+    if ! "$DIR/_probe_check" nslookup "$FAMILY" "$SERVER"; then
+        echo ";; connection timed out; no servers could be reached" >&2
+        exit 1
+    fi
+fi
+
+case "$QUERY" in
+    *baidu.com)
+        echo "Name:      $QUERY"
+        echo "Address 1: 114.114.114.114"
+        echo "Address 2: 2400:3200::1"
+        ;;
+    *google.com|*openai.com|*gstatic.com)
+        echo "Name:      $QUERY"
+        echo "Address 1: 8.8.8.8"
+        echo "Address 2: 2606:4700:4700::1111"
+        ;;
+    *)
+        echo "Name:      $QUERY"
+        echo "Address 1: 93.184.216.34"
+        ;;
+esac
+exit 0

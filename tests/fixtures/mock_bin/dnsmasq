@@ -1,0 +1,22 @@
+#!/bin/sh
+# Mock `dnsmasq` CLI
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "dnsmasq $*" >> "$OPENSPLIT_MOCK_LOG"
+
+case "$1" in
+    --version|-v)
+        echo "Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley"
+        if [ "${MOCK_DNSMASQ_NO_NFTSET:-0}" = "1" ]; then
+            echo "Compile time options: IPv6 GNU-getopt no-DBus UBus no-i18n no-IDN DHCP DHCPv6 no-Lua TFTP conntrack ipset auth"
+        else
+            echo "Compile time options: IPv6 GNU-getopt no-DBus UBus no-i18n no-IDN DHCP DHCPv6 no-Lua TFTP conntrack ipset nftset auth"
+        fi
+        exit 0
+        ;;
+    --test)
+        echo "dnsmasq: syntax check OK." >&2
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

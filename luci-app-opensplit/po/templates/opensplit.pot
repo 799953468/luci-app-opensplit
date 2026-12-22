@@ -1,0 +1,1460 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-opensplit 1.0.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "OpenSplit"
+msgstr ""
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Overview"
+msgstr ""
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+#: htdocs/luci-static/resources/view/opensplit/rules.js:76
+msgid "General"
+msgstr ""
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Gateways"
+msgstr ""
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Split Rules"
+msgstr ""
+
+#: root/usr/share/luci/menu.d/luci-app-opensplit.json
+msgid "Direct Devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:21
+msgid "IPv6 suffix must start with \"::\" followed by 1 to 4 hexadecimal groups (e.g. ::1234:5678:9abc:def0 or ::100)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:24
+msgid "Invalid IPv6 suffix syntax."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:28
+msgid "IPv6 Interface-ID suffix must have between 1 and 4 16-bit hex groups (lower 64 bits)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:32
+msgid "Each group in IPv6 suffix must be 1 to 4 hex digits."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:78
+msgid "Hostname"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:79
+msgid "MAC Address"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:80
+msgid "IPv4 Addresses"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:81
+msgid "IPv6 Addresses"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:82
+msgid "Interface"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:83
+msgid "State"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:84
+msgid "Quick Action"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:90
+msgid "No active LAN neighbors discovered from neighbor table or DHCP leases."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:107
+msgid "Already Added"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:119
+msgid "Added via LAN Neighbor Quick-Add"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:124
+msgid "Added %s (%s) as a direct-bypass device. Click \"Save & Apply\" to activate."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:137
+msgid "Add Direct Bypass"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:149
+msgid "Suffix: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:154
+msgid "Unnamed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:172
+msgid "Direct Bypass Devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:173
+msgid "Devices listed here always route directly through the main WAN (100% PPE/NSS hardware offload) and are evaluated before all split-routing rules."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:175
+msgid "Configured Direct-Bypass Devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:180
+msgid "Add Device"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:183
+msgid "Edit Direct Device: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:183
+msgid "Edit Direct Device"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:188
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:81
+#: htdocs/luci-static/resources/view/opensplit/rules.js:83
+msgid "Enabled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:193
+msgid "Device Name"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:197
+msgid "MAC Address (Recommended)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:198
+msgid "Primary identifier (ether saddr). Automatically covers IPv4 and all IPv6 addresses including RFC 8981 privacy temporary addresses and ISP PD prefix changes. Note: Disable \"Private Wi-Fi Address / Random MAC\" for your home SSID on phones/tablets."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:223
+msgid "Specify at least one identifier: MAC Address, IPv4, IPv6, or IPv6 Suffix."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:228
+msgid "Static IPv4 / CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:229
+msgid "Optional static IPv4 address or subnet (useful for devices behind a downstream L3 router)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:241
+msgid "Static IPv6 / CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:242
+msgid "Optional static IPv6 address or prefix (ULA or fixed GUA)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:255
+msgid "IPv6 Interface-ID Suffix"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:256
+msgid "Optional lower 64-bit IPv6 suffix (e.g. ::1234:5678:9abc:def0). Matches ip6 saddr & ::ffff:ffff:ffff:ffff == suffix so bypass survives dynamic ISP IPv6 PD prefix changes even across L3 hops."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:270
+msgid "Comment"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:273
+msgid "Optional notes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:288
+msgid "Failed to refresh LAN neighbors: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:291
+msgid "Refresh LAN Neighbors"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:126
+msgid "No discovered devices match \"%s\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:304
+msgid "%d devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:309
+msgid "Filter by hostname, MAC, or IP..."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:330
+msgid "Why MAC Address Bypass is Recommended for Dual-Stack IPv6"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:297
+msgid "Why MAC Address Bypass is Recommended for Dual-Stack IPv6: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:298
+msgid "Modern devices rotate temporary IPv6 privacy addresses (RFC 8981) and ISPs periodically change IPv6 PD prefixes. Matching by MAC address (ether saddr) reliably bypasses both IPv4 and all IPv6 addresses of a LAN client at once. For devices behind a downstream L3 router, use Static IPv4/IPv6 or an IPv6 Interface-ID Suffix."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:302
+msgid "Discovered LAN Devices (Quick-Add)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/devices.js:304
+msgid "Live LAN devices merged from DHCP leases, /etc/ethers, and IPv4/IPv6 neighbor tables. Click \"Add Direct Bypass\" to add a device by MAC address in one click."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:52
+msgid "Bypass Gateways"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:53
+msgid "Define one or more bypass / side-router gateways with dual-stack IPv4/IPv6 routing and independent health probing. Dedicated port or VLAN topology is strongly recommended for maximum PPE/NSS hardware offload."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:55
+msgid "Configured Gateways"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:60
+msgid "Add Gateway"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:66
+msgid "Gateway ID must start with a lowercase letter and contain 1-24 lowercase letters, digits, or underscores (e.g. gw_main)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:69
+msgid "Gateway ID cannot be reserved name \"direct\" or \"main\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:74
+msgid "Network & Topology"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:75
+msgid "Routing & Failover"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:76
+msgid "Health Probe"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:86
+msgid "Display Name"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:90
+msgid "IPv4 Next-Hop"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:91
+msgid "IPv4 address of the bypass gateway (e.g. 10.10.10.2 or 192.168.1.2). Leave empty to disable IPv4 routing for this gateway."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:212
+msgid "IPv6 Next-Hop"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:213
+msgid "Set to \"auto\" to automatically discover the gateway's IPv6 address from its IPv4 address via neighbor table (prefers link-local fe80::, then ULA, then GUA), or enter a static fe80::.../fd00:... address. Leave empty to disable IPv6."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:216
+msgid "Auto-discover from IPv4 (auto)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:230
+msgid "Auto (from IPv4)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:243
+msgid "IPv4 Next-Hop or Gateway MAC Address is required when IPv6 Next-Hop is set to \"auto\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:248
+msgid "Must be a valid IPv6 address, \"auto\", or empty to disable IPv6."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:260
+msgid "Auto-Lookup IPv6"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:261
+msgid "Query ARP/NDP neighbor table (with active probe if needed) using the IPv4 Next-Hop above to automatically fill IPv6, Egress Interface, and MAC."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:264
+msgid "Lookup IPv6 from IPv4"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:271
+msgid "Please enter a valid IPv4 Next-Hop address first."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:284
+msgid "Resolved IPv6 %s (%s) from %s."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:288
+msgid "Other candidates: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:295
+msgid "Could not find an IPv6 neighbor for %s. Ensure the gateway is reachable and has IPv6 enabled, or set IPv6 Next-Hop to \"auto\" to retry automatically."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:299
+msgid "IPv6 lookup failed: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:102
+msgid "Egress Interface"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:103
+msgid "Linux egress device (e.g. lan4, lan4.100, br-lan). Required whenever IPv6 Next-Hop is a link-local fe80:: address."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:113
+msgid "Egress Interface is mandatory when IPv6 Next-Hop is a link-local (fe80::) address."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:118
+msgid "Gateway MAC Address"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:119
+msgid "Used for prerouting anti-loop protection. Strongly recommended in single-arm (br-lan) topology; auto-resolved via neighbor table if omitted."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:125
+msgid "Topology Mode"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:126
+msgid "Auto detects single-arm when Egress Interface is in LAN Ingress Devices. WARNING: In single-arm mode (same br-lan subnet), you MUST enable SNAT/MASQUERADE on the bypass gateway (or terminate traffic via local proxy) to prevent asymmetric triangle routing and preserve PPE/NSS offload!"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:127
+msgid "Auto-detect"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:128
+msgid "Dedicated Port / VLAN (Recommended)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:129
+msgid "Single-Arm on LAN (Requires Gateway SNAT)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:134
+#: htdocs/luci-static/resources/view/opensplit/rules.js:88
+msgid "Priority"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:135
+msgid "Lower value has higher ip rule preference (900..999 range)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:140
+msgid "Routing Table ID"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:141
+msgid "Leave empty for automatic allocation (201..250). Manual values must be 200..250 or 300..999 (never 0, 253, 254, or 255)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:144
+msgid "Auto (201..250)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:150
+msgid "Routing Table ID must be a positive integer."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:154
+msgid "Linux reserved tables (0, 253, 254, 255) are forbidden."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:157
+msgid "Routing Table ID must be within 200..250 or 300..999."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:162
+msgid "fwmark"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:163
+msgid "Leave empty for automatic allocation (0x00010000..0x00320000). Must be non-zero, unique, inside mark_mask, and not equal to direct_mark."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:166
+msgid "Auto (0x00010000..)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:173
+msgid "fwmark must be a non-zero 32-bit hex value (e.g. 0x00010000)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:176
+msgid "fwmark must fall inside configured mark_mask (%s)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:179
+msgid "fwmark cannot equal direct_mark (%s)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:184
+msgid "Fallback on Failover"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:185
+msgid "Target when this gateway goes DOWN: Direct WAN or another backup gateway (cycles automatically fall back to Direct WAN)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:191
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:202
+#: htdocs/luci-static/resources/view/opensplit/general.js:94
+msgid "Direct WAN (direct)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:208
+msgid "Independent IPv4 / IPv6 Failover"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:209
+msgid "When enabled, IPv4 and IPv6 fail over and recover independently. When disabled, failure of either stack fails over both together."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:215
+msgid "Probe Method"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:216
+msgid "Health probe protocol executed periodically by the watchdog daemon."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:217
+msgid "TCP Connect"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:218
+msgid "ICMP Ping"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:219
+msgid "DNS Query"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:220
+msgid "HTTP 204 Check"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:221
+msgid "Disabled (Always UP)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:225
+msgid "IPv4 Probe Target"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:226
+msgid "Optional override. Examples: TCP \"10.10.10.2:7890\", ICMP/DNS \"10.10.10.2\", HTTP \"http://cp.cloudflare.com/generate_204\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:231
+msgid "IPv6 Probe Target"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:232
+msgid "Optional override. Use bracket notation for TCP host:port, e.g. \"[fd00:10:10::2]:7890\" or \"[fe80::1]:7890\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:237
+msgid "Probe Interval (s)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:238
+msgid "Seconds between health check cycles (minimum 2)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:244
+msgid "Probe Timeout (s)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:245
+msgid "Per-probe timeout in seconds (must not exceed Probe Interval)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:253
+msgid "Timeout must be at least 1 second."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:258
+msgid "Probe Timeout cannot be greater than Probe Interval."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:263
+msgid "Failure Threshold"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:264
+msgid "Consecutive probe failures required to mark gateway DOWN (hysteresis)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:270
+msgid "Recovery Threshold"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js:271
+msgid "Consecutive probe successes required to mark gateway UP again (hysteresis)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:50
+msgid "OpenSplit General Settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:51
+msgid "Configure global routing behavior, GeoIP/GeoSite synchronization, Qualcomm PPE/NSS compatibility mode, and fwmark isolation."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:53
+msgid "Global Settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:57
+msgid "Basic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:58
+msgid "GeoIP / GeoSite"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:59
+msgid "NSS & Failover"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:60
+msgid "Advanced"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:65
+msgid "Enable OpenSplit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:66
+msgid "Master switch for OpenSplit split-routing. Ensure at least one gateway is configured before enabling."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:70
+msgid "LAN Ingress Devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:71
+msgid "Only packets arriving on these LAN interfaces enter OpenSplit classification. WAN and dedicated bypass interfaces bypass classification with zero overhead."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:78
+msgid "WAN IPv4 Interfaces"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:79
+msgid "Primary IPv4 WAN UCI interface names monitored via hotplug for route recovery and diagnostics."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:85
+msgid "WAN IPv6 Interfaces"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:86
+msgid "Primary IPv6 WAN UCI interface names monitored via hotplug to dynamically refresh LAN IPv6 Prefix Delegation (PD) prefixes in @local_v6."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:92
+#: htdocs/luci-static/resources/view/opensplit/overview.js:251
+#: htdocs/luci-static/resources/view/opensplit/overview.js:486
+msgid "Default Policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:93
+msgid "Fallback action when traffic matches neither a direct bypass device nor any split-routing rule."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:98
+#: htdocs/luci-static/resources/view/opensplit/overview.js:86
+#: htdocs/luci-static/resources/view/opensplit/overview.js:140
+#: htdocs/luci-static/resources/view/opensplit/overview.js:199
+msgid "Disabled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:105
+msgid "Geo Feed Mirror"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:106
+msgid "Upstream mirror used to fetch MetaCubeX GeoIP and GeoSite lists."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:107
+msgid "jsDelivr CDN (Recommended)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:108
+msgid "GitHub Raw"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:109
+msgid "GH-Proxy Mirror"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:110
+msgid "Custom Base URL"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:114
+msgid "Custom Geo Base URL"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:115
+msgid "Base URL prefix expecting <base>/geoip/<tag>.list and <base>/geosite/<tag>.list."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:120
+msgid "Custom base URL is required when mirror is set to Custom."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:123
+msgid "Must be a valid http:// or https:// URL."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:128
+msgid "Auto-Update Geo Lists"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:129
+msgid "Automatically update GeoIP and GeoSite lists on schedule via cron."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:133
+msgid "Auto-Update Cron Schedule"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:134
+msgid "Standard 5-field cron expression (minute hour day month weekday). Default: 30 4 * * 1 (Monday 04:30)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:140
+msgid "Cron schedule cannot be empty."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:144
+msgid "Cron schedule must contain exactly 5 space-separated fields."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:149
+msgid "GeoSite Dynamic Set Timeout"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:150
+msgid "nftables element timeout for IPs dynamically populated by dnsmasq-full nftset (e.g. 30m, 6h, 1d)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:159
+msgid "Must be a positive duration ending with s, m, h, or d (e.g. 6h)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:164
+msgid "dnsmasq Config Directory"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:165
+msgid "Set to \"auto\" to auto-detect OpenWrt 23.05/24.10 dnsmasq confdir, or specify an explicit directory path."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:170
+msgid "Qualcomm Offload Stack Mode"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:171
+msgid "Auto-detect distinguishes upstream PPE + NSS Wi-Fi (openwrt-ppe-nss, requires flow_offloading_hw=1) from classic NSS-ECM (qca-nss-ecm, requires flow_offloading=0). OpenSplit audits only and never mutates fw4 offload flags."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:172
+msgid "Auto-detect (Recommended)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:173
+msgid "PPE + NSS (openwrt-ppe-nss)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:174
+msgid "Classic NSS-ECM (qca-nss-ecm)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:175
+msgid "Generic OpenWrt"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:176
+msgid "Disable NSS Checks"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:180
+msgid "Flush Gateway Flows on Failover"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:181
+msgid "Immediately tear down stale conntrack/hardware flows carrying the failed gateway fwmark so traffic recovers to WAN without waiting for idle timeout. Direct WAN and Wi-Fi NSS flows stay intact."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:185
+msgid "Flush Existing Flows on Failback"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:186
+msgid "Disabled by default (gentle failback): existing direct connections remain uninterrupted while new connections immediately use the recovered gateway."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:191
+msgid "fwmark Bitmask"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:192
+msgid "32-bit hex bitmask reserved for OpenSplit (default 0x00ff0000, bits 16-23, zero conflict with mwan3 0x3f00 and SQM 0x00ff)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:198
+msgid "Must be a non-zero 32-bit hexadecimal mask such as 0x00ff0000."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:203
+msgid "Direct WAN Mark"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:204
+msgid "Value within mark_mask stored in ct mark for explicitly classified direct-WAN connections (default 0x00fe0000)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:210
+msgid "Must be a non-zero 32-bit hexadecimal value such as 0x00fe0000."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:216
+msgid "Direct mark must fall completely inside mark_mask."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:221
+msgid "Log Level"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:222
+msgid "Syslog verbosity (logger -t opensplit)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:223
+msgid "Error"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:224
+msgid "Warning"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:225
+msgid "Info"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js:226
+msgid "Debug"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:42
+msgid "Never"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:80
+msgid "PPE + NSS"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:83
+msgid "NSS-ECM"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:88
+msgid "Generic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:93
+#: htdocs/luci-static/resources/view/opensplit/overview.js:113
+msgid "UP"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:96
+msgid "DEGRADED"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:99
+#: htdocs/luci-static/resources/view/opensplit/overview.js:116
+msgid "DOWN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:101
+msgid "DISABLED"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:108
+msgid "AUTO"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:110
+msgid "Auto (waiting for neighbor)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:113
+msgid "Not configured"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:110
+msgid "UNKNOWN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:134
+msgid "RTT: %s | OK: %d | Fail: %d | Failovers: %d"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:149
+msgid "Direct WAN (fallback cycle)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:154
+msgid "Failover -> %s (%s)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:158
+msgid "Failover -> Direct WAN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:197
+msgid "Running"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:201
+msgid "Stopped"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:211
+msgid "Active: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:234
+msgid "None detected"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:238
+msgid "Service Status"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:241
+msgid "PID: %d"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:243
+msgid "Active Offload Stack"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:247
+msgid "Mode: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:253
+msgid "Rules / Direct Devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:254
+msgid "%d rules / %d bypass devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:260
+msgid "Direct WAN Traffic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:261
+#: htdocs/luci-static/resources/view/opensplit/overview.js:266
+msgid "%s (%d packets)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:265
+msgid "Gateway Split Traffic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:272
+msgid "LAN IPv6 PD Prefixes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:274
+msgid "Last Updated"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:286
+msgid "Gateway"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:287
+msgid "Status"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:288
+msgid "IPv4 Health"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:289
+msgid "IPv6 Health"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:290
+#: htdocs/luci-static/resources/view/opensplit/overview.js:520
+msgid "Effective Target"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:291
+msgid "Table / Mark"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:292
+msgid "Last Switch"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:298
+msgid "No gateways active or configured yet. Configure a gateway in the Gateways tab and enable OpenSplit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:305
+msgid "single-arm"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:305
+msgid "dedicated"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:310
+msgid "%s | %s | %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:339
+msgid "Healthy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:341
+msgid "Action Required"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:343
+msgid "Warnings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:350
+msgid "OK"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:360
+msgid "Doctor Verdict"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:366
+msgid "Hardware Offloaded Flows"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:370
+msgid "fw4 flow_offloading_hw"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:371
+msgid "N/A"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:372
+msgid "ath11k nss_offload / Wi-Fi NSS"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:374
+msgid "Active"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:374
+msgid "Inactive"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:379
+msgid "bridge-nf-call Guard"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:380
+msgid "OK (0)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:381
+msgid "Stack Guidance"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:384
+msgid "openwrt-ppe-nss requires fw4 flow_offloading=1 & flow_offloading_hw=1, bridge-nf-call=0, and no NAT66."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:386
+msgid "Classic qca-nss-ecm requires fw4 flow_offloading=0 & flow_offloading_hw=0 to avoid nf_flow_table conflicts."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:387
+msgid "Standard OpenWrt routing stack detected. OpenSplit never modifies fw4 flowtable or offload flags."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:393
+msgid "Level"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:394
+msgid "Check ID"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:395
+msgid "Result"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:396
+msgid "Remediation"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:402
+msgid "No NSS audit details reported."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:429
+msgid "Geo Last Updated"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:431
+msgid "Active Mirror"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:433
+msgid "dnsmasq nftset"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:436
+msgid "Supported"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:437
+msgid "Unsupported"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:443
+msgid "Geo Set"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:444
+msgid "IPv4 CIDRs"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:445
+msgid "IPv6 CIDRs"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:446
+msgid "Domains"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:452
+msgid "No GeoIP/GeoSite sets cached yet. Click \"Update Geo Now\" to download lists."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:478
+msgid "Route test failed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:482
+msgid "Gateway Anti-Loop"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:483
+msgid "Local / Reserved / LAN PD"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:484
+msgid "Per-Device Direct Bypass"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:485
+msgid "Split-Routing Rule"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:490
+#: htdocs/luci-static/resources/view/opensplit/overview.js:494
+#: htdocs/luci-static/resources/view/opensplit/rules.js:100
+#: htdocs/luci-static/resources/view/opensplit/rules.js:107
+msgid "Direct WAN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:499
+msgid "Target / Resolved IP"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:508
+msgid "Matched Stage / Rule"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:516
+msgid "Configured Target"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:524
+msgid "Failover Active"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:524
+msgid "Normal"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:528
+msgid "fwmark / Routing Table"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:536
+msgid "Kernel Route Path"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:572
+msgid "Geo update triggered."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:575
+msgid "Failed to update Geo lists: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:578
+msgid "Update Geo Now"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:586
+msgid "OpenSplit reloaded."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:589
+msgid "Failed to reload OpenSplit: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:592
+msgid "Reload Service"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:600
+msgid "Refresh NSS Audit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:611
+msgid "Optional Source IP"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:617
+msgid "Optional Source MAC"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:632
+#: htdocs/luci-static/resources/view/opensplit/rules.js:154
+msgid "Port"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:642
+msgid "Please enter a destination IPv4, IPv6, or domain name."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:656
+msgid "Route test error: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:664
+msgid "Test Route"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:676
+msgid "OpenSplit Overview"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:678
+msgid "Pure Layer-3 Policy-Based Routing gateway split-routing engine with dual-stack failover and Qualcomm PPE/NSS hardware offload preservation."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:687
+msgid "Service & Runtime Status"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:692
+msgid "Gateway Health & Dual-Stack Failover"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:697
+msgid "Qualcomm NSS / Wi-Fi NSS Health Doctor"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:702
+msgid "GeoIP / GeoSite Database"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:707
+msgid "Interactive Route Tester"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:709
+msgid "Simulate how OpenSplit classifies a destination IPv4/IPv6 address or domain and inspect the effective failover target and kernel route."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:14
+msgid "Invalid empty port entry."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:21
+msgid "Port range must be within 1-65535 with start <= end."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:26
+msgid "Port number must be between 1 and 65535."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:29
+msgid "Invalid port expression. Use single ports (443), comma lists (80,443), or ranges (8000-8999)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:62
+msgid "Split-Routing Rules"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:63
+msgid "Rules are evaluated in ascending Priority order after Per-Device Direct Bypass. Filter dimensions combine with AND (Source AND Protocol AND Port AND Destination), while selectors inside Destination combine with OR (e.g. GeoIP cn OR GeoSite cn)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:65
+msgid "Routing Rules"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:70
+msgid "Add Rule"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:73
+msgid "Edit Rule: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:73
+msgid "Edit Rule"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:77
+msgid "Destination Match"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:78
+msgid "Source Match"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:89
+msgid "Lower numbers are evaluated earlier."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:94
+msgid "Rule Name"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:98
+msgid "Action"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:99
+msgid "Direct routes traffic via main WAN (full hardware offload); Gateway routes traffic via the selected bypass gateway."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:101
+msgid "Route via Gateway"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:111
+msgid "Gateway (Unassigned)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:113
+msgid "Gateway: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:116
+msgid "Target Gateway"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:117
+msgid "Bypass gateway to route matching traffic to when Action is \"Route via Gateway\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:128
+msgid "Target Gateway is required when Action is \"Route via Gateway\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:133
+msgid "Protocol"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:134
+msgid "Layer-4 protocol filter. When Destination Ports are set with \"All\", OpenSplit automatically matches TCP and UDP."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:135
+msgid "All"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:144
+msgid "Destination Summary"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:151
+msgid "Domain"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:161
+msgid "Any Destination"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:165
+msgid "Source Summary"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:176
+msgid "Any Source"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:180
+msgid "GeoIP Tags / Sources"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:181
+msgid "GeoIP tags (e.g. cn, private, us, jp, telegram), local files (file:/etc/opensplit/list.txt), or direct URLs (url:https://...)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:188
+msgid "GeoSite Tags / Sources"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:189
+msgid "GeoSite domain lists populated dynamically via dnsmasq-full nftset (e.g. cn, geolocation-!cn, openai, google, netflix), or file:/ url: sources."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:196
+msgid "Custom Domains"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:197
+msgid "Inline domain suffixes (e.g. openai.com, claude.ai) compiled into per-rule dnsmasq nftset directives."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:202
+msgid "Destination IPv4 / CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:203
+msgid "Match destination IPv4 addresses or CIDR subnets."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:209
+msgid "Destination IPv6 / CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:210
+msgid "Match destination IPv6 addresses or CIDR prefixes."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:216
+msgid "Destination Ports"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:217
+msgid "Single port (443), comma list (80,443), or range (8000-8999)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:226
+msgid "Source MAC Addresses"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:227
+msgid "Match traffic originating from these LAN client MAC addresses (covers IPv4 + IPv6)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:233
+msgid "Source IPv4 / CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:234
+msgid "Match traffic originating from these IPv4 addresses or subnets."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:240
+msgid "Source IPv6 / CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:241
+msgid "Match traffic originating from these IPv6 addresses or prefixes."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:285
+msgid "%d packets"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:309
+msgid "Direct WAN vs Gateway traffic share"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:317
+msgid "Direct WAN: %d%%"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:321
+msgid "Gateway Split: %d%%"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:450
+msgid "All diagnostic checks (%d)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:458
+msgid "%d OK / %d Warn / %d Error"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:728
+msgid "Optional source filters (Source IP / Source MAC)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/rules.js:272
+msgid "Match Order"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:176
+msgid "RTT: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:178
+msgid "Fail: %d"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js:181
+msgid "Failovers: %d"
+msgstr ""

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Mock `ping6` CLI
+exec "$(dirname "$0")/ping" -6 "$@"

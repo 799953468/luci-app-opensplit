@@ -1,0 +1,39 @@
+#!/bin/sh
+# Mock `uclient-fetch` CLI (delegates to mock curl logic)
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "uclient-fetch $*" >> "$OPENSPLIT_MOCK_LOG"
+
+OUT=""
+URL=""
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "-O" ]; then
+        OUT="$a"
+        prev=""
+        continue
+    fi
+    case "$a" in
+        -O) prev="-O" ;;
+        http://*|https://*) URL="$a" ;;
+    esac
+done
+
+if [ -n "${OPENSPLIT_MOCK_HTTP_DIR:-}" ] && [ -n "$URL" ]; then
+    rel="${URL#*://*/}"
+    cand=""
+    for p in "${OPENSPLIT_MOCK_HTTP_DIR}/${rel}" "${OPENSPLIT_MOCK_HTTP_DIR}/${rel#geo/}" "${OPENSPLIT_MOCK_HTTP_DIR}/$(basename "$rel")"; do
+        if [ -f "$p" ]; then
+            cand="$p"
+            break
+        fi
+    done
+    if [ -n "$cand" ]; then
+        if [ -n "$OUT" ] && [ "$OUT" != "-" ] && [ "$OUT" != "/dev/null" ]; then
+            cp "$cand" "$OUT"
+        elif [ "$OUT" = "-" ] || [ -z "$OUT" ]; then
+            cat "$cand"
+        fi
+        exit 0
+    fi
+    exit 1
+fi
+exit 0

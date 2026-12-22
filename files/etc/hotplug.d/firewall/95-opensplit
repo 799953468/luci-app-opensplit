@@ -1,0 +1,14 @@
+#!/bin/sh
+# OpenSplit firewall (fw4) hotplug handler (/etc/hotplug.d/firewall/95-opensplit)
+# Re-verifies that `table inet opensplit` remains loaded after fw4 reload/restart.
+# NEVER modifies `table inet fw4` or `flowtable ft`.
+
+[ "$ACTION" = "reload" ] || [ "$ACTION" = "restart" ] || [ "$ACTION" = "ifup" ] || [ -z "${ACTION:-}" ] || exit 0
+
+OPENSPLIT_BIN="${OPENSPLIT_BIN:-/usr/bin/opensplit}"
+[ -x "$OPENSPLIT_BIN" ] || exit 0
+
+ENABLED="$(uci -q get opensplit.main.enabled 2>/dev/null || echo 0)"
+[ "$ENABLED" = "1" ] || exit 0
+
+"$OPENSPLIT_BIN" hotplug-fw >/dev/null 2>&1 || true

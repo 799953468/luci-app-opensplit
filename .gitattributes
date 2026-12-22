@@ -1,0 +1,18 @@
+# Enforce LF line endings for OpenWrt / Linux compatibility (even when developed on Windows)
+* text=auto eol=lf
+
+*.sh text eol=lf
+Makefile text eol=lf
+files/** text eol=lf
+scripts/** text eol=lf
+luci-app-opensplit/** text eol=lf
+.github/** text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.po text eol=lf
+*.pot text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

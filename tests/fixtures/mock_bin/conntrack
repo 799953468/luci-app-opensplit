@@ -1,0 +1,5 @@
+#!/bin/sh
+# Mock `conntrack` CLI
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "conntrack $*" >> "$OPENSPLIT_MOCK_LOG"
+echo "conntrack v1.4.8 (conntrack-tools): 3 flow entries have been deleted." >&2
+exit 0

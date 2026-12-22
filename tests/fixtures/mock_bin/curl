@@ -1,0 +1,71 @@
+#!/bin/sh
+# Mock `curl` CLI: serves mock HTTP Geo files AND supports watchdog probes
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "curl $*" >> "$OPENSPLIT_MOCK_LOG"
+
+OUT=""
+URL=""
+FAMILY="any"
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "-o" ] || [ "$prev" = "--output" ]; then
+        OUT="$a"
+        prev=""
+        continue
+    fi
+    case "$a" in
+        -o|--output) prev="$a" ;;
+        -4|--ipv4) FAMILY="v4" ;;
+        -6|--ipv6) FAMILY="v6" ;;
+        http://*|https://*|telnet://*) URL="$a" ;;
+    esac
+done
+
+# Watchdog telnet:// or http probe check via OPENSPLIT_MOCK_PROBE_STATE
+if [ -n "${OPENSPLIT_MOCK_PROBE_STATE:-}" ] && [ -f "$OPENSPLIT_MOCK_PROBE_STATE" ]; then
+    case "$URL" in
+        telnet://*|*generate_204*|*probe*)
+            # Normalize host from URL
+            host_port="${URL#*://}"
+            host_port="${host_port%%/*}"
+            # Check specific key then family then default
+            res=""
+            for key in "${FAMILY}:${host_port}" "${host_port}" "${FAMILY}" "default"; do
+                val=$(awk -F'=' -v k="$key" '$1 == k { print $2; exit }' "$OPENSPLIT_MOCK_PROBE_STATE")
+                if [ -n "$val" ]; then
+                    res="$val"
+                    break
+                fi
+            done
+            if [ "$res" = "down" ] || [ "$res" = "fail" ] || [ "$res" = "0" ]; then
+                exit 7
+            fi
+            exit 0
+            ;;
+    esac
+fi
+
+# Geo HTTP download from OPENSPLIT_MOCK_HTTP_DIR
+if [ -n "${OPENSPLIT_MOCK_HTTP_DIR:-}" ] && [ -n "$URL" ]; then
+    # Extract path after host (e.g. http://mock.local/geo/geoip/cn.list -> geoip/cn.list)
+    rel="${URL#*://*/}"
+    # Try exact relative path, then strip leading geo/
+    cand=""
+    for p in "${OPENSPLIT_MOCK_HTTP_DIR}/${rel}" "${OPENSPLIT_MOCK_HTTP_DIR}/${rel#geo/}" "${OPENSPLIT_MOCK_HTTP_DIR}/$(basename "$rel")"; do
+        if [ -f "$p" ]; then
+            cand="$p"
+            break
+        fi
+    done
+    if [ -n "$cand" ]; then
+        if [ -n "$OUT" ] && [ "$OUT" != "/dev/null" ]; then
+            cp "$cand" "$OUT"
+        elif [ -z "$OUT" ]; then
+            cat "$cand"
+        fi
+        exit 0
+    fi
+    echo "curl: (22) The requested URL returned error: 404 ($URL)" >&2
+    exit 22
+fi
+
+exit 0

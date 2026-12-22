@@ -1,0 +1,85 @@
+#!/bin/sh
+# Minimal mock `jsonfilter` supporting -s <str> / -i <file> / stdin and -e '@.key' expressions
+exec python - "$@" <<'PYEOF'
+import json
+import re
+import sys
+
+args = sys.argv[1:]
+src_str = None
+src_file = None
+exprs = []
+i = 0
+while i < len(args):
+    a = args[i]
+    if a == "-s" and i + 1 < len(args):
+        src_str = args[i + 1]
+        i += 2
+    elif a == "-i" and i + 1 < len(args):
+        src_file = args[i + 1]
+        i += 2
+    elif a == "-e" and i + 1 < len(args):
+        exprs.append(args[i + 1])
+        i += 2
+    else:
+        i += 1
+
+if src_str is not None:
+    raw = src_str
+elif src_file is not None:
+    with open(src_file, "r", encoding="utf-8") as fh:
+        raw = fh.read()
+else:
+    raw = sys.stdin.read()
+
+try:
+    data = json.loads(raw) if raw.strip() else {}
+except Exception:
+    sys.exit(1)
+
+def eval_expr(obj, expr):
+    # Support @.foo.bar, @["foo"][0], @.arr[*].field
+    e = expr.strip()
+    if e == "@":
+        return [obj]
+    if e.startswith("@"):
+        e = e[1:]
+    tokens = re.findall(r'\.([A-Za-z0-9_-]+)|\[["\']([^"\']+)["\']\]|\[(\d+|\*)\]', e)
+    cur = [obj]
+    for dot, bracket_str, idx in tokens:
+        nxt = []
+        for item in cur:
+            if dot:
+                if isinstance(item, dict) and dot in item:
+                    nxt.append(item[dot])
+            elif bracket_str:
+                if isinstance(item, dict) and bracket_str in item:
+                    nxt.append(item[bracket_str])
+            elif idx == "*":
+                if isinstance(item, list):
+                    nxt.extend(item)
+                elif isinstance(item, dict):
+                    nxt.extend(item.values())
+            elif idx:
+                n = int(idx)
+                if isinstance(item, list) and 0 <= n < len(item):
+                    nxt.append(item[n])
+        cur = nxt
+    return cur
+
+any_out = False
+for expr in exprs:
+    vals = eval_expr(data, expr)
+    for v in vals:
+        any_out = True
+        if isinstance(v, bool):
+            print("true" if v else "false")
+        elif v is None:
+            print("null")
+        elif isinstance(v, (dict, list)):
+            print(json.dumps(v))
+        else:
+            print(str(v))
+
+sys.exit(0 if any_out else 1)
+PYEOF
