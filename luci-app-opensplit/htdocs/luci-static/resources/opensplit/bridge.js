@@ -5,8 +5,8 @@
 'require uci';
 'require ui';
 
-var OPENSPLIT_JS_VER = '50b3940bef';
-var OPENSPLIT_CSS_VER = 'fadeadc3b8';
+var OPENSPLIT_JS_VER = 'b6c514a70c';
+var OPENSPLIT_CSS_VER = '3600477f8a';
 
 var callStatus = rpc.declare({
 	object: 'opensplit',
@@ -51,6 +51,19 @@ var callLogs = rpc.declare({
 	object: 'opensplit',
 	method: 'logs',
 	params: ['lines', 'source'],
+	expect: {}
+});
+
+var callTelemetry = rpc.declare({
+	object: 'opensplit',
+	method: 'telemetry',
+	expect: {}
+});
+
+var callFlows = rpc.declare({
+	object: 'opensplit',
+	method: 'flows',
+	params: ['src_ip', 'bucket', 'offload', 'limit'],
 	expect: {}
 });
 
@@ -175,6 +188,18 @@ function buildBridge(page) {
 			},
 			logs: function(lines, source) {
 				return callLogs(lines || 150, source || 'all');
+			},
+			telemetry: function() {
+				return callTelemetry();
+			},
+			flows: function(req) {
+				var r = req || {};
+				return callFlows(
+					r.src_ip || '',
+					r.bucket || 'all',
+					r.offload || 'all',
+					r.limit || 80
+				);
 			},
 			reload: function() {
 				return callReload();

@@ -1,6 +1,8 @@
 import type {
   ActionResponse,
   BypassDeviceConfig,
+  FlowsRequest,
+  FlowsResponse,
   GatewayConfig,
   GlobalConfig,
   LogSource,
@@ -16,6 +18,7 @@ import type {
   RouteTestResponse,
   RuleConfig,
   StatusResponse,
+  TelemetryResponse,
 } from "../types/opensplit";
 
 function asString(val: unknown, fallback = ""): string {
@@ -120,6 +123,31 @@ export function createLuciClient(bridge: LuciBridge): OpenSplitClient {
       }
       try {
         return (await rpc.logs(lines, source)) || { ok: true, lines: [] };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+
+    async getTelemetry(): Promise<TelemetryResponse> {
+      if (!rpc.telemetry) {
+        return { ok: true, rtt_history: {}, events: [] };
+      }
+      try {
+        return (await rpc.telemetry()) || { ok: true, rtt_history: {}, events: [] };
+      } catch {
+        return { ok: true, rtt_history: {}, events: [] };
+      }
+    },
+
+    async getFlows(req: FlowsRequest = {}): Promise<FlowsResponse> {
+      if (!rpc.flows) {
+        return { ok: false, error: "Flows RPC method is unavailable." };
+      }
+      try {
+        return (await rpc.flows(req)) || { ok: true, flows: [] };
       } catch (err) {
         return {
           ok: false,
@@ -247,6 +275,8 @@ export function createLuciClient(bridge: LuciBridge): OpenSplitClient {
         id: asString(sec[".name"]),
         enabled: asBool(sec.enabled, true),
         name: asString(sec.name),
+        action: asString(sec.action, "direct") === "gateway" ? "gateway" : "direct",
+        gateway: asString(sec.gateway),
         mac: asString(sec.mac),
         ipv4: asString(sec.ipv4),
         ipv6: asString(sec.ipv6),
@@ -411,6 +441,13 @@ export function createLuciClient(bridge: LuciBridge): OpenSplitClient {
             : uci.add("opensplit", "bypass_device");
         uci.set("opensplit", sid, "enabled", dev.enabled ? "1" : "0");
         setOrUnset(uci, sid, "name", dev.name);
+        uci.set("opensplit", sid, "action", dev.action === "gateway" ? "gateway" : "direct");
+        setOrUnset(
+          uci,
+          sid,
+          "gateway",
+          dev.action === "gateway" ? dev.gateway : "",
+        );
         setOrUnset(uci, sid, "mac", dev.mac.toLowerCase());
         setOrUnset(uci, sid, "ipv4", dev.ipv4);
         setOrUnset(uci, sid, "ipv6", dev.ipv6);

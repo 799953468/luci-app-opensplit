@@ -64,8 +64,72 @@ export interface TrafficStats {
   direct_packets?: number;
   gateway_bytes?: Record<string, number>;
   gateway_packets?: Record<string, number>;
+  rule_packets?: Record<string, number>;
+  rule_bytes?: Record<string, number>;
+  device_packets?: Record<string, number>;
+  device_bytes?: Record<string, number>;
   rules_count?: number;
   bypass_devices_count?: number;
+}
+
+export interface RttSample {
+  ts: number;
+  ok: boolean;
+  ms: number | null;
+}
+
+export interface FailoverEvent {
+  ts: number;
+  gateway: string;
+  family: "v4" | "v6" | string;
+  from: string;
+  to: string;
+  effective: string;
+}
+
+export interface TelemetryResponse {
+  ok?: boolean;
+  rtt_history?: Record<string, { v4: RttSample[]; v6: RttSample[] }>;
+  events?: FailoverEvent[];
+}
+
+export interface FlowsRequest {
+  src_ip?: string;
+  bucket?: string;
+  offload?: "all" | "offloaded" | "software";
+  limit?: number;
+}
+
+export interface FlowsSummary {
+  total_flows: number;
+  offloaded_flows: number;
+  direct_flows: number;
+  direct_offloaded: number;
+  gateway_flows: number;
+  gateway_offloaded: number;
+}
+
+export interface FlowEntry {
+  family: string;
+  proto: string;
+  state: string;
+  src: string;
+  sport: string;
+  dst: string;
+  dport: string;
+  packets: number;
+  bytes: number;
+  mark: string;
+  bucket: string;
+  offloaded: boolean;
+}
+
+export interface FlowsResponse {
+  ok?: boolean;
+  error?: string;
+  source?: string;
+  summary?: FlowsSummary;
+  flows?: FlowEntry[];
 }
 
 export interface StatusResponse {
@@ -264,6 +328,8 @@ export interface BypassDeviceConfig {
   _isNew?: boolean;
   enabled: boolean;
   name: string;
+  action: "direct" | "gateway";
+  gateway: string;
   mac: string;
   ipv4: string;
   ipv6: string;
@@ -310,6 +376,8 @@ export interface LuciBridge {
     ) => Promise<ResolveGatewayV6Response>;
     listNeighbors: () => Promise<NeighborDevice[]>;
     logs?: (lines?: number, source?: LogSource) => Promise<LogsResponse>;
+    telemetry?: () => Promise<TelemetryResponse>;
+    flows?: (req?: FlowsRequest) => Promise<FlowsResponse>;
     reload: () => Promise<ActionResponse>;
     networkDump: () => Promise<NetworkInterfaceInfo[]>;
   };
@@ -329,6 +397,8 @@ export interface OpenSplitClient {
   ) => Promise<ResolveGatewayV6Response>;
   listNeighbors: () => Promise<NeighborDevice[]>;
   getLogs: (lines?: number, source?: LogSource) => Promise<LogsResponse>;
+  getTelemetry: () => Promise<TelemetryResponse>;
+  getFlows: (req?: FlowsRequest) => Promise<FlowsResponse>;
   reload: () => Promise<ActionResponse>;
   listNetworkInterfaces: () => Promise<NetworkInterfaceInfo[]>;
   loadConfig: () => Promise<OpenSplitConfig>;

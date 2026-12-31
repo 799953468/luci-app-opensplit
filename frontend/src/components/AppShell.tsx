@@ -15,15 +15,18 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  AlertTriangle,
   RotateCcw,
   Router,
   Save,
   Settings,
   Sun,
+  Wrench,
 } from "lucide-react";
 import React from "react";
 import { useI18n } from "../i18n";
 import type { PageKey, StatusResponse, ThemeMode } from "../types/opensplit";
+import type { LintIssue } from "../utils/configLint";
 import { OffloadStackChip, ServiceStatusChip } from "./StatusPill";
 
 function OpenSplitEmblem() {
@@ -85,6 +88,8 @@ interface AppShellProps {
   isDirty: boolean;
   isSaving: boolean;
   isReloading: boolean;
+  lintIssues: LintIssue[];
+  onOpenConfigTools: (tab?: "wizard" | "backup" | "lint") => void;
   onReloadService: () => void;
   onDiscardChanges: () => void;
   onSaveOnly: () => void;
@@ -110,6 +115,8 @@ export function AppShell({
   isDirty,
   isSaving,
   isReloading,
+  lintIssues,
+  onOpenConfigTools,
   onReloadService,
   onDiscardChanges,
   onSaveOnly,
@@ -117,6 +124,8 @@ export function AppShell({
   toastQueue,
   children,
 }: AppShellProps) {
+  const lintErrors = lintIssues.filter((i) => i.level === "error").length;
+  const lintWarnings = lintIssues.filter((i) => i.level === "warning").length;
   const { locale, setLocale, t } = useI18n();
 
   const ThemeIcon =
@@ -140,7 +149,7 @@ export function AppShell({
     { id: "rules", label: t("Split Rules"), icon: GitFork, badge: counts.rules },
     {
       id: "devices",
-      label: t("Direct Devices"),
+      label: t("Device Policies"),
       icon: Laptop,
       badge: counts.devices,
     },
@@ -150,7 +159,7 @@ export function AppShell({
     <div className="opensplit-shell min-h-full w-full">
       <div className="mx-auto max-w-[1320px] px-3 py-4 sm:px-5 sm:py-5">
         {/* Top Command Header */}
-        <header className="mb-4 rounded-xl border border-border bg-surface shadow-xs">
+        <div className="mb-4 rounded-xl border border-border bg-surface shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-center gap-2.5">
               <OpenSplitEmblem />
@@ -172,6 +181,17 @@ export function AppShell({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onPress={() => onOpenConfigTools("wizard")}
+                className="gap-1.5 text-xs font-medium"
+              >
+                <Wrench aria-hidden="true" className="size-3.5" />
+                <span className="hidden md:inline">{t("Config Tools")}</span>
+              </Button>
+
               <Button
                 type="button"
                 size="sm"
@@ -252,7 +272,7 @@ export function AppShell({
               </Tabs.ListContainer>
             </Tabs>
           </nav>
-        </header>
+        </div>
 
         {/* Active Page Content */}
         <main className={isDirty ? "pb-24" : "pb-6"}>{children}</main>
@@ -266,12 +286,26 @@ export function AppShell({
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 px-4 py-3 shadow-lg backdrop-blur-sm"
         >
           <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
               <span
                 aria-hidden="true"
                 className="inline-block size-2 rounded-full bg-warning"
               />
               <span>{t("Unsaved changes")}</span>
+              {lintErrors > 0 || lintWarnings > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={lintErrors > 0 ? "danger-soft" : "secondary"}
+                  onPress={() => onOpenConfigTools("lint")}
+                  className="gap-1 text-xs"
+                >
+                  <AlertTriangle aria-hidden="true" className="size-3.5" />
+                  {lintErrors > 0
+                    ? t("%d errors, %d warnings", lintErrors, lintWarnings)
+                    : t("%d warnings", lintWarnings)}
+                </Button>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button

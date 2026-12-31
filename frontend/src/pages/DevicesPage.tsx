@@ -7,7 +7,9 @@ import {
   FieldError,
   Input,
   Label,
+  ListBox,
   Modal,
+  Select,
   Spinner,
   Switch,
   Table,
@@ -28,8 +30,14 @@ import { useMemo, useState } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { NeighborStateChip, StatusChip } from "../components/StatusPill";
 import { useI18n } from "../i18n";
-import type { BypassDeviceConfig, NeighborDevice } from "../types/opensplit";
+import type {
+  BypassDeviceConfig,
+  GatewayConfig,
+  NeighborDevice,
+  TrafficStats,
+} from "../types/opensplit";
 import {
+  formatBytes,
   isValidCidr4,
   isValidCidr6,
   isValidMac,
@@ -38,7 +46,9 @@ import {
 
 interface DevicesPageProps {
   devices: BypassDeviceConfig[];
+  gateways: GatewayConfig[];
   neighbors: NeighborDevice[];
+  stats?: TrafficStats;
   isRefreshingNeighbors: boolean;
   onChange: (next: BypassDeviceConfig[]) => void;
   onRefreshNeighbors: () => void;
@@ -54,6 +64,8 @@ function createBlankDevice(): BypassDeviceConfig {
     _isNew: true,
     enabled: true,
     name: "",
+    action: "direct",
+    gateway: "",
     mac: "",
     ipv4: "",
     ipv6: "",
@@ -64,7 +76,9 @@ function createBlankDevice(): BypassDeviceConfig {
 
 export function DevicesPage({
   devices,
+  gateways,
   neighbors,
+  stats,
   isRefreshingNeighbors,
   onChange,
   onRefreshNeighbors,
@@ -79,6 +93,19 @@ export function DevicesPage({
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<BypassDeviceConfig | null>(
     null,
+  );
+
+  const gatewayNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const gw of gateways) {
+      map[gw.id] = gw.name || gw.id;
+    }
+    return map;
+  }, [gateways]);
+
+  const primaryGateway = useMemo(
+    () => gateways.find((g) => g.enabled) || gateways[0] || null,
+    [gateways],
   );
 
   const configuredMacSet = useMemo(() => {
@@ -120,6 +147,11 @@ export function DevicesPage({
     if (!mac && !v4 && !v6 && !suf) {
       errs._any = t(
         "Specify at least one identifier: MAC Address, IPv4, IPv6, or IPv6 Suffix.",
+      );
+    }
+    if (d.action === "gateway" && !d.gateway.trim()) {
+      errs.gateway = t(
+        'Target Gateway is required when Action is "Route via Gateway".',
       );
     }
     if (mac && !isValidMac(mac)) {
@@ -167,6 +199,9 @@ export function DevicesPage({
     const cleaned: BypassDeviceConfig = {
       ...editing.draft,
       name: editing.draft.name.trim(),
+      action: editing.draft.action === "gateway" ? "gateway" : "direct",
+      gateway:
+        editing.draft.action === "gateway" ? editing.draft.gateway.trim() : "",
       mac: editing.draft.mac.trim().toLowerCase(),
       ipv4: editing.draft.ipv4.trim(),
       ipv6: editing.draft.ipv6.trim(),
@@ -181,7 +216,11 @@ export function DevicesPage({
     setEditing(null);
   };
 
-  const handleQuickAddNeighbor = (dev: NeighborDevice) => {
+  const handleQuickAddNeighbor = (
+    dev: NeighborDevice,
+    action: "direct" | "gateway",
+    gatewayId = "",
+  ) => {
     const mac = dev.mac.trim().toLowerCase();
     const label = dev.hostname || mac;
     const entry: BypassDeviceConfig = {
@@ -189,6 +228,8 @@ export function DevicesPage({
       _isNew: true,
       enabled: true,
       name: label,
+      action,
+      gateway: action === "gateway" ? gatewayId : "",
       mac,
       ipv4: dev.ipv4[0] || "",
       ipv6: "",
@@ -196,14 +237,26 @@ export function DevicesPage({
       comment: t("Added via LAN Neighbor Quick-Add"),
     };
     onChange([...devices, entry]);
-    onToast(
-      t(
-        'Added %s (%s) as a direct-bypass device. Click "Save & Apply" to activate.',
-        label,
-        mac,
-      ),
-      "success",
-    );
+    if (action === "gateway") {
+      onToast(
+        t(
+          'Added %s (%s) with gateway policy (%s). Click "Save & Apply" to activate.',
+          label,
+          mac,
+          gatewayNameMap[gatewayId] || gatewayId,
+        ),
+        "success",
+      );
+    } else {
+      onToast(
+        t(
+          'Added %s (%s) as a direct-bypass device. Click "Save & Apply" to activate.',
+          label,
+          mac,
+        ),
+        "success",
+      );
+    }
   };
 
   const toggleEnabled = (id: string, enabled: boolean) => {
@@ -215,11 +268,11 @@ export function DevicesPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="m-0 text-base font-semibold text-foreground">
-            {t("Direct Bypass Devices")}
+            {t("Per-Device Routing Policies")}
           </h2>
           <p className="mt-1 text-sm text-muted">
             {t(
-              "Devices listed here always route directly through the main WAN (100% PPE/NSS hardware offload) and are evaluated before all split-routing rules.",
+              "Devices listed here are evaluated before all split-routing rules. Route specific clients 100% direct through main WAN (full PPE/NSS offload) or force all their traffic via a chosen bypass gateway.",
             )}
           </p>
         </div>
@@ -263,7 +316,7 @@ export function DevicesPage({
           <div className="flex items-center gap-2">
             <Laptop aria-hidden="true" className="size-4 text-success" />
             <Card.Title className="text-sm font-semibold">
-              {t("Configured Direct-Bypass Devices")}
+              {t("Configured Device Policies")}
             </Card.Title>
           </div>
           <Chip size="sm" variant="secondary" className="os-num">
@@ -280,8 +333,8 @@ export function DevicesPage({
             <Table>
               <Table.ScrollContainer>
                 <Table.Content
-                  aria-label={t("Configured Direct-Bypass Devices")}
-                  className="min-w-[820px]"
+                  aria-label={t("Configured Device Policies")}
+                  className="min-w-[960px]"
                 >
                   <Table.Header>
                     <Table.Column id="enabled" className="w-20">
@@ -290,12 +343,16 @@ export function DevicesPage({
                     <Table.Column isRowHeader id="name">
                       {t("Device Name")}
                     </Table.Column>
+                    <Table.Column id="policy">{t("Policy")}</Table.Column>
                     <Table.Column id="mac">{t("MAC Address")}</Table.Column>
                     <Table.Column id="ipv4">
                       {t("Static IPv4 / CIDR")}
                     </Table.Column>
                     <Table.Column id="v6">
                       {t("IPv6 Interface-ID Suffix")}
+                    </Table.Column>
+                    <Table.Column id="hits" className="text-end whitespace-nowrap">
+                      {t("Hits")}
                     </Table.Column>
                     <Table.Column id="actions" className="text-end">
                       {t("Actions")}
@@ -333,15 +390,37 @@ export function DevicesPage({
                           </div>
                         </Table.Cell>
                         <Table.Cell>
+                          {dev.action === "gateway" ? (
+                            <StatusChip
+                              label={
+                                dev.gateway
+                                  ? t(
+                                      "Gateway: %s",
+                                      gatewayNameMap[dev.gateway] || dev.gateway,
+                                    )
+                                  : t("Gateway (Unassigned)")
+                              }
+                              tone={dev.gateway ? "accent" : "warning"}
+                              dot={Boolean(dev.gateway)}
+                            />
+                          ) : (
+                            <StatusChip
+                              label={t("Direct WAN")}
+                              tone="success"
+                              dot
+                            />
+                          )}
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap">
                           {dev.mac ? (
-                            <code className="os-code-pill">{dev.mac}</code>
+                            <code className="os-code-pill whitespace-nowrap">{dev.mac}</code>
                           ) : (
                             <span className="text-xs text-muted">-</span>
                           )}
                         </Table.Cell>
-                        <Table.Cell>
+                        <Table.Cell className="whitespace-nowrap">
                           {dev.ipv4 ? (
-                            <code className="os-code-pill">{dev.ipv4}</code>
+                            <code className="os-code-pill whitespace-nowrap">{dev.ipv4}</code>
                           ) : (
                             <span className="text-xs text-muted">-</span>
                           )}
@@ -360,6 +439,29 @@ export function DevicesPage({
                               <span className="text-xs text-muted">-</span>
                             ) : null}
                           </div>
+                        </Table.Cell>
+                        <Table.Cell className="os-num text-end whitespace-nowrap">
+                          {(() => {
+                            const pkts = stats?.device_packets?.[dev.id] || 0;
+                            const bytes = stats?.device_bytes?.[dev.id] || 0;
+                            if (pkts === 0 && bytes === 0) {
+                              return (
+                                <span className="text-xs text-muted">
+                                  {t("No hits yet")}
+                                </span>
+                              );
+                            }
+                            return (
+                              <div className="flex flex-col items-end">
+                                <span className="text-xs font-medium text-foreground">
+                                  {formatBytes(bytes)}
+                                </span>
+                                <span className="text-[11px] text-muted">
+                                  {t("%s pkts", pkts.toLocaleString())}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </Table.Cell>
                         <Table.Cell>
                           <div className="flex items-center justify-end gap-1">
@@ -538,16 +640,37 @@ export function DevicesPage({
                                 dot
                               />
                             ) : (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onPress={() => handleQuickAddNeighbor(dev)}
-                                className="gap-1"
-                              >
-                                <Plus aria-hidden="true" className="size-3.5" />
-                                {t("Add Direct Bypass")}
-                              </Button>
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onPress={() =>
+                                    handleQuickAddNeighbor(dev, "direct")
+                                  }
+                                  className="gap-1"
+                                >
+                                  <Plus aria-hidden="true" className="size-3.5" />
+                                  {t("Add Direct")}
+                                </Button>
+                                {primaryGateway ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onPress={() =>
+                                      handleQuickAddNeighbor(
+                                        dev,
+                                        "gateway",
+                                        primaryGateway.id,
+                                      )
+                                    }
+                                    className="text-xs text-accent"
+                                  >
+                                    {t("Force Gateway")}
+                                  </Button>
+                                ) : null}
+                              </div>
                             )}
                           </Table.Cell>
                         </Table.Row>
@@ -620,6 +743,91 @@ export function DevicesPage({
                     <Label>{t("Device Name")}</Label>
                     <Input placeholder="Home NAS" />
                   </TextField>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Select
+                      name="dev_action"
+                      value={editing.draft.action}
+                      onChange={(val) => {
+                        const nextAct =
+                          String(val || "direct") === "gateway"
+                            ? "gateway"
+                            : "direct";
+                        updateDraft("action", nextAct);
+                        if (
+                          nextAct === "gateway" &&
+                          !editing.draft.gateway &&
+                          primaryGateway
+                        ) {
+                          updateDraft("gateway", primaryGateway.id);
+                        }
+                      }}
+                    >
+                      <Label>{t("Policy Action")}</Label>
+                      <Select.Trigger>
+                        <Select.Value />
+                        <Select.Indicator />
+                      </Select.Trigger>
+                      <Select.Popover>
+                        <ListBox>
+                          <ListBox.Item
+                            id="direct"
+                            textValue={t("Direct WAN")}
+                          >
+                            {t("Direct WAN")}
+                            <ListBox.ItemIndicator />
+                          </ListBox.Item>
+                          <ListBox.Item
+                            id="gateway"
+                            textValue={t("Route via Gateway")}
+                          >
+                            {t("Route via Gateway")}
+                            <ListBox.ItemIndicator />
+                          </ListBox.Item>
+                        </ListBox>
+                      </Select.Popover>
+                    </Select>
+
+                    {editing.draft.action === "gateway" ? (
+                      <Select
+                        name="dev_gateway"
+                        value={editing.draft.gateway || null}
+                        isInvalid={
+                          submitAttempted && Boolean(modalErrors.gateway)
+                        }
+                        isRequired
+                        onChange={(val) =>
+                          updateDraft("gateway", String(val || ""))
+                        }
+                      >
+                        <Label>{t("Target Gateway")}</Label>
+                        <Select.Trigger>
+                          <Select.Value />
+                          <Select.Indicator />
+                        </Select.Trigger>
+                        <Select.Popover>
+                          <ListBox>
+                            {gateways.map((gw) => {
+                              const lbl = `${gw.name || gw.id} (${gw.id})`;
+                              return (
+                                <ListBox.Item
+                                  key={gw.id}
+                                  id={gw.id}
+                                  textValue={lbl}
+                                >
+                                  {lbl}
+                                  <ListBox.ItemIndicator />
+                                </ListBox.Item>
+                              );
+                            })}
+                          </ListBox>
+                        </Select.Popover>
+                        {submitAttempted && modalErrors.gateway ? (
+                          <FieldError>{modalErrors.gateway}</FieldError>
+                        ) : null}
+                      </Select>
+                    ) : null}
+                  </div>
 
                   <div className="flex flex-col gap-1.5">
                     <TextField

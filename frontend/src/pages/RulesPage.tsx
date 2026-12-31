@@ -23,8 +23,10 @@ import type {
   GatewayConfig,
   GlobalConfig,
   RuleConfig,
+  TrafficStats,
 } from "../types/opensplit";
 import {
+  formatBytes,
   isValidCidr4,
   isValidCidr6,
   isValidMac,
@@ -35,7 +37,36 @@ interface RulesPageProps {
   rules: RuleConfig[];
   gateways: GatewayConfig[];
   globalCfg: GlobalConfig;
+  stats?: TrafficStats;
   onChange: (next: RuleConfig[]) => void;
+}
+
+function isValidGeoSource(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  if (/^https?:\/\/[^\s]+$/i.test(s)) return true;
+  if (/^url:https?:\/\/[^\s]+$/i.test(s)) return true;
+  if (/^file:\/[^\s]+$/i.test(s)) return true;
+  return /^[a-zA-Z0-9][a-zA-Z0-9._!-]{0,63}$/.test(s);
+}
+
+function formatGeoToken(raw: string): string {
+  const s = raw.trim();
+  const cleanUrl = s.startsWith("url:") ? s.slice(4) : s;
+  if (/^https?:\/\//i.test(cleanUrl)) {
+    try {
+      const u = new URL(cleanUrl);
+      const lastSeg = u.pathname.split("/").filter(Boolean).pop() || "";
+      return lastSeg ? `URL:${u.hostname}/${lastSeg}` : `URL:${u.hostname}`;
+    } catch {
+      return `URL:${cleanUrl.slice(0, 28)}`;
+    }
+  }
+  if (s.startsWith("file:")) {
+    const fname = s.slice(5).split("/").filter(Boolean).pop() || s.slice(5);
+    return `FILE:${fname}`;
+  }
+  return s;
 }
 
 const GEOIP_SUGGESTIONS = [
@@ -105,16 +136,20 @@ function MatchChipGroup({
   return (
     <div className="flex flex-wrap gap-1.5">
       {active.map(({ key, values }) => {
+        const formatted = values.map((v) =>
+          key === "GeoIP" || key === "GeoSite" ? formatGeoToken(v) : v,
+        );
         const text =
-          values.length <= 3
-            ? values.join(", ")
-            : `${values.slice(0, 3).join(", ")} (+${values.length - 3})`;
+          formatted.length <= 3
+            ? formatted.join(", ")
+            : `${formatted.slice(0, 3).join(", ")} (+${formatted.length - 3})`;
         return (
           <span
             key={key}
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2 py-0.5 text-xs"
+            title={values.join(", ")}
+            className="inline-flex max-w-[260px] items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2 py-0.5 text-xs"
           >
-            <span className="font-semibold text-muted">{key}</span>
+            <span className="shrink-0 font-semibold text-muted">{key}</span>
             <span className="os-mono truncate text-foreground">{text}</span>
           </span>
         );
@@ -127,6 +162,7 @@ export function RulesPage({
   rules,
   gateways,
   globalCfg,
+  stats,
   onChange,
 }: RulesPageProps) {
   const { t } = useI18n();
@@ -341,6 +377,9 @@ export function RulesPage({
                     <Table.Column id="src" className="whitespace-nowrap">
                       {t("Source Summary")}
                     </Table.Column>
+                    <Table.Column id="hits" className="text-end whitespace-nowrap">
+                      {t("Hits")}
+                    </Table.Column>
                     <Table.Column id="actions" className="text-end whitespace-nowrap">
                       {t("Actions")}
                     </Table.Column>
@@ -428,6 +467,29 @@ export function RulesPage({
                               { key: "IPv6", values: rule.src_ip6 },
                             ]}
                           />
+                        </Table.Cell>
+                        <Table.Cell className="os-num text-end whitespace-nowrap">
+                          {(() => {
+                            const pkts = stats?.rule_packets?.[rule.id] || 0;
+                            const bytes = stats?.rule_bytes?.[rule.id] || 0;
+                            if (pkts === 0 && bytes === 0) {
+                              return (
+                                <span className="text-xs text-muted">
+                                  {t("No hits yet")}
+                                </span>
+                              );
+                            }
+                            return (
+                              <div className="flex flex-col items-end">
+                                <span className="text-xs font-medium text-foreground">
+                                  {formatBytes(bytes)}
+                                </span>
+                                <span className="text-[11px] text-muted">
+                                  {t("%s pkts", pkts.toLocaleString())}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </Table.Cell>
                         <Table.Cell>
                           <div className="flex items-center justify-end gap-1">
@@ -727,17 +789,37 @@ export function RulesPage({
                     >
                       <TagListEditor
                         label={t("GeoIP Tags / Sources")}
+                        description={t(
+                          "Supports built-in tags (cn, openai), remote URLs (https://...), or local files (file:/etc/opensplit/...).",
+                        )}
                         values={editing.draft.geoip}
                         onChange={(v) => updateDraft("geoip", v)}
                         suggestions={GEOIP_SUGGESTIONS}
-                        placeholder="cn"
+                        placeholder="cn / https://example.com/cidr.list"
+                        validateItem={(v) =>
+                          isValidGeoSource(v)
+                            ? null
+                            : t(
+                                "Invalid source: use a tag name, http(s):// URL, url:https://..., or file:/path.",
+                              )
+                        }
                       />
                       <TagListEditor
                         label={t("GeoSite Tags / Sources")}
+                        description={t(
+                          "Supports built-in tags (cn, openai), remote URLs (https://...), or local files (file:/etc/opensplit/...).",
+                        )}
                         values={editing.draft.geosite}
                         onChange={(v) => updateDraft("geosite", v)}
                         suggestions={GEOSITE_SUGGESTIONS}
-                        placeholder="cn"
+                        placeholder="cn / https://example.com/domains.list"
+                        validateItem={(v) =>
+                          isValidGeoSource(v)
+                            ? null
+                            : t(
+                                "Invalid source: use a tag name, http(s):// URL, url:https://..., or file:/path.",
+                              )
+                        }
                       />
                       <TagListEditor
                         label={t("Custom Domains")}

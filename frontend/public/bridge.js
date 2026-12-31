@@ -54,6 +54,19 @@ var callLogs = rpc.declare({
 	expect: {}
 });
 
+var callTelemetry = rpc.declare({
+	object: 'opensplit',
+	method: 'telemetry',
+	expect: {}
+});
+
+var callFlows = rpc.declare({
+	object: 'opensplit',
+	method: 'flows',
+	params: ['src_ip', 'bucket', 'offload', 'limit'],
+	expect: {}
+});
+
 var callReload = rpc.declare({
 	object: 'opensplit',
 	method: 'reload',
@@ -175,6 +188,18 @@ function buildBridge(page) {
 			},
 			logs: function(lines, source) {
 				return callLogs(lines || 150, source || 'all');
+			},
+			telemetry: function() {
+				return callTelemetry();
+			},
+			flows: function(req) {
+				var r = req || {};
+				return callFlows(
+					r.src_ip || '',
+					r.bucket || 'all',
+					r.offload || 'all',
+					r.limit || 80
+				);
 			},
 			reload: function() {
 				return callReload();

@@ -110,7 +110,7 @@ else
 	opensplit_unlock() { rm -rf "${OPENSPLIT_STATE_DIR}/${1}.lock" 2>/dev/null || true; }
 	sanitize_tag() {
 		case "$1" in
-			file:*|url:*)
+			file:*|url:*|http://*|https://*)
 				if command -v sha256sum >/dev/null 2>&1; then
 					printf 'custom_%s\n' "$(printf '%s' "$1" | sha256sum | awk '{print substr($1,1,8)}')"
 				elif command -v md5sum >/dev/null 2>&1; then
@@ -207,6 +207,13 @@ geo_resolve_url() {
 				return 0
 			fi
 			printf '%s\n' "${_raw#url:}"
+			return 0
+			;;
+		http://*|https://*)
+			if [ "$_fallback" = "1" ]; then
+				return 0
+			fi
+			printf '%s\n' "$_raw"
 			return 0
 			;;
 	esac

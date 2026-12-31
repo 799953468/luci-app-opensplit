@@ -79,6 +79,110 @@ export const ZH_CN: Record<string, string> = {
   "Geo update triggered.": "已触发 Geo 数据库更新。",
   "Move up": "上移优先级",
   "Move down": "下移优先级",
+
+  // Per-Device Policy & Hit Counters
+  "Device Policies": "设备策略",
+  "Per-Device Routing Policies": "按设备定向路由策略",
+  "Devices listed here are evaluated before all split-routing rules. Route specific clients 100% direct through main WAN (full PPE/NSS offload) or force all their traffic via a chosen bypass gateway.":
+    "此列表中的设备匹配优先级高于所有分流规则，可指定终端 100% 走主路由 WAN 直连（满速 PPE/NSS 硬件加速）或强制全流量经指定旁路网关转发。",
+  "Configured Device Policies": "已配置的设备策略",
+  "Policy": "路由策略",
+  "Policy Action": "设备动作",
+  "Add Direct": "添加直连",
+  "Force Gateway": "强制走网关",
+  "Added %s (%s) with gateway policy (%s). Click \"Save & Apply\" to activate.":
+    "已将 %s (%s) 设为强制走旁路网关（%s），请点击“保存并应用”使其生效。",
+  "Hits": "命中流量",
+  "%s pkts": "%s 包",
+  "No hits yet": "暂无命中",
+
+  // RTT Trend & Failover Timeline
+  "Avg %s": "均值 %s",
+  "Min %s": "最低 %s",
+  "Drop %d": "丢包 %d",
+  "Failover & Recovery Timeline (%d)": "故障切换与恢复时间线（%d 条）",
+  "No failover transitions recorded yet.": "暂未记录到网关故障切换事件。",
+  "Effective": "生效目标",
+
+  // Hardware Offload Flow Inspector
+  "Inspect Flows": "硬件流诊断",
+  "Hardware Offload Flow Inspector": "硬件卸载流诊断视图（PPE/NSS 实证）",
+  "Total Flows": "活跃连接总数",
+  "HW Offloaded": "硬件卸载流",
+  "Direct WAN Offload": "直连 WAN 卸载率",
+  "Gateway Flows": "旁路分流连接",
+  "Filter by source IP...": "按源 IP 筛选（精确 IPv4 / IPv6）...",
+  "All Targets": "全部去向",
+  "Gateway Only": "仅旁路网关",
+  "Unmarked": "未标记",
+  "All Paths": "全部路径",
+  "HW Offloaded Only": "仅硬件卸载 [OFFLOAD]",
+  "Slow Path Only": "仅软件慢路径",
+  "Source -> Destination": "源地址 → 目标地址",
+  "Traffic": "流量",
+  "Target": "分流去向",
+  "Offload": "加速状态",
+  "Slow Path": "软件路径",
+  "No active conntrack flows match current filters.": "当前筛选条件下暂无活跃连接流。",
+
+  // Remote Rule-Set Subscriptions
+  "Supports built-in tags (cn, openai), remote URLs (https://...), or local files (file:/etc/opensplit/...).":
+    "支持内置标签（如 cn、openai）、远程规则集订阅 URL（https://...）或本地文件（file:/etc/opensplit/...）。",
+  "Remote URL": "远程订阅",
+  "Local File": "本地文件",
+  "Invalid source: use a tag name, http(s):// URL, url:https://..., or file:/path.":
+    "规则源格式无效：请填写标签名、http(s):// 订阅链接、url:https://... 或 file:/路径。",
+
+  // Config Tools, Wizard, Backup/Restore, Pre-Save Lint
+  "Config Tools": "配置工具",
+  "Configuration Tools & Wizards": "配置备份、场景向导与一致性预检",
+  "Scenario Wizard": "场景一键向导",
+  "Backup & Restore": "导入与导出",
+  "Consistency Check": "保存前预检",
+  "Apply Template": "套用此模板",
+  "Template \"%s\" loaded into draft. Review and click \"Save & Apply\".":
+    "已将模板“%s”载入草稿，核对网关地址后点击“保存并应用”即可生效。",
+  "China Direct + Overseas Bypass": "大陆直连 + 海外旁路（经典模式）",
+  "Default traffic routes through primary bypass gateway; Mainland China GeoIP & GeoSite route directly through main WAN for full PPE/NSS offload.":
+    "默认流量走主旁路网关；中国大陆 GeoIP 与 GeoSite 直连主路由 WAN，享受满速 PPE/NSS 硬件加速。",
+  "Direct Default + Selective Proxy": "全局直连 + 白名单定向代理",
+  "All traffic defaults to Direct WAN; only overseas, AI, GitHub, Google, and Telegram traffic routes via bypass gateway.":
+    "全局默认走主路由 WAN 直连，仅海外常用、AI、GitHub、Google、Telegram 等名单流量经旁路网关转发。",
+  "Dual-Gateway Active/Backup HA": "双旁路主备自动容灾",
+  "Primary gateway fails over to secondary backup gateway before falling back to Direct WAN, with independent IPv4/IPv6 health probing.":
+    "主旁路网关故障时优先切换至备用旁路网关，双网关均不可用时自动回退至主路由 WAN 直连，支持 IPv4/IPv6 独立容灾。",
+  "Export Configuration (JSON)": "导出配置快照（JSON）",
+  "Download a portable JSON backup of all global settings, gateways, split rules, and device policies.":
+    "导出包含全局设置、旁路网关、分流规则与设备策略的完整 JSON 配置备份，重刷固件后可一键还原。",
+  "Download Backup": "下载备份文件",
+  "Configuration exported.": "配置备份已导出。",
+  "Import Configuration (JSON)": "导入配置快照（JSON）",
+  "Upload a previously exported OpenSplit JSON file or paste JSON below. Imported settings are loaded into draft first so you can review before applying.":
+    "上传之前导出的 OpenSplit JSON 文件或在下方粘贴内容；导入后先加载到编辑草稿，确认无误再点击“保存并应用”。",
+  "Choose JSON File": "选择 JSON 文件",
+  "Paste OpenSplit JSON here...": "在此粘贴 OpenSplit JSON 配置内容...",
+  "Load into Draft": "导入到草稿",
+  "Imported %d gateways, %d rules, %d devices into draft.":
+    "已导入 %d 个网关、%d 条规则、%d 台设备策略到草稿，请点击“保存并应用”。",
+  "No configuration issues detected.": "未检测到配置一致性隐患，可以安全保存并应用。",
+  "%d errors, %d warnings": "%d 项错误，%d 项警告",
+  "%d warnings": "%d 项提醒",
+  "Inspect": "查看",
+  "Default Policy references unknown gateway \"%s\".": "默认策略引用了不存在的网关“%s”。",
+  "Default Policy targets disabled gateway \"%s\"; traffic will fall back to Direct WAN.":
+    "默认策略指向了已禁用的网关“%s”，流量将自动回退至主路由 WAN 直连。",
+  "OpenSplit is enabled, but no bypass gateways are currently enabled.":
+    "OpenSplit 已开启，但当前没有任何启用的旁路网关。",
+  "Single-arm gateway \"%s\" has no MAC address set; anti-loop protection relies on neighbor auto-resolution.":
+    "单臂模式网关“%s”未填写 MAC 地址，防环路将依赖邻居表自动解析。",
+  "LAN has active IPv6 PD prefixes, but gateway \"%s\" has no IPv6 Next-Hop configured (set \"auto\" to cover IPv6).":
+    "检测到局域网存在活跃 IPv6 PD 前缀，但网关“%s”未配置 IPv6 下一跳（建议设为 \"auto\" 以覆盖双栈）。",
+  "Rule \"%s\" references unknown gateway \"%s\".": "分流规则“%s”引用了不存在的网关“%s”。",
+  "Rule \"%s\" targets disabled gateway \"%s\" and will be skipped.":
+    "分流规则“%s”指向了已禁用的网关“%s”，运行时将被跳过。",
+  "Device \"%s\" references unknown gateway \"%s\".": "设备策略“%s”引用了不存在的网关“%s”。",
+  "Device \"%s\" targets disabled gateway \"%s\" and will be skipped.":
+    "设备策略“%s”指向了已禁用的网关“%s”，运行时将被跳过。",
   "Failed to update Geo lists: %s": "更新 Geo 列表失败：%s",
   "OpenSplit reloaded.": "OpenSplit 已重新加载。",
   "Failed to reload OpenSplit: %s": "重载 OpenSplit 失败：%s",

@@ -1,5 +1,8 @@
 import type {
   ActionResponse,
+  FlowEntry,
+  FlowsRequest,
+  FlowsResponse,
   GatewayRuntimeStatus,
   GeoUpdateState,
   LogSource,
@@ -12,7 +15,9 @@ import type {
   ResolveGatewayV6Response,
   RouteTestRequest,
   RouteTestResponse,
+  RttSample,
   StatusResponse,
+  TelemetryResponse,
 } from "../types/opensplit";
 
 function clone<T>(val: T): T {
@@ -152,6 +157,8 @@ const INITIAL_CONFIG: OpenSplitConfig = {
       id: "nas_direct",
       enabled: true,
       name: "Home-NAS",
+      action: "direct",
+      gateway: "",
       mac: "aa:bb:cc:dd:ee:01",
       ipv4: "192.168.1.100",
       ipv6: "",
@@ -159,9 +166,23 @@ const INITIAL_CONFIG: OpenSplitConfig = {
       comment: "Full direct WAN for PT/Backup; MAC covers IPv6 temporary addresses",
     },
     {
+      id: "appletv_proxy",
+      enabled: true,
+      name: "AppleTV-LivingRoom",
+      action: "gateway",
+      gateway: "gw_main",
+      mac: "dc:a6:32:44:89:10",
+      ipv4: "192.168.1.88",
+      ipv6: "",
+      ipv6_suffix: "",
+      comment: "Force all streaming traffic via gw_main",
+    },
+    {
       id: "server_suffix",
       enabled: false,
       name: "Downstream Server",
+      action: "direct",
+      gateway: "",
       mac: "",
       ipv4: "192.168.1.200",
       ipv6: "",
@@ -365,6 +386,10 @@ export function createMockClient(): OpenSplitClient {
           direct_packets: directPackets,
           gateway_bytes: { gw_main: gwBytes },
           gateway_packets: { gw_main: gwPackets },
+          rule_packets: { cn_direct: 94210, overseas_proxy: 18420, direct_ports: 0 },
+          rule_bytes: { cn_direct: 14_210_800, overseas_proxy: 2_890_400, direct_ports: 0 },
+          device_packets: { nas_direct: 31840, appletv_proxy: 12950, server_suffix: 0 },
+          device_bytes: { nas_direct: 5_120_300, appletv_proxy: 1_940_200, server_suffix: 0 },
           rules_count: config.rules.filter((r) => r.enabled).length,
           bypass_devices_count: config.devices.filter((d) => d.enabled).length,
         },
@@ -493,6 +518,11 @@ export function createMockClient(): OpenSplitClient {
             (srcIp && d.ipv4 === srcIp)),
       );
       if (matchedDevice) {
+        const devViaGw =
+          matchedDevice.action === "gateway" && Boolean(matchedDevice.gateway);
+        const targetGw = devViaGw
+          ? config.gateways.find((g) => g.id === matchedDevice.gateway)
+          : undefined;
         return {
           ok: true,
           target,
@@ -500,14 +530,24 @@ export function createMockClient(): OpenSplitClient {
           family: lower.includes(":") ? "ipv6" : "ipv4",
           matched_stage: "bypass_device",
           matched_rule: matchedDevice.name || matchedDevice.id,
-          configured_action: "direct",
-          effective_action: "direct",
+          configured_action: devViaGw && targetGw ? "gateway" : "direct",
+          configured_gateway: devViaGw && targetGw ? targetGw.id : undefined,
+          effective_action: devViaGw && targetGw ? "gateway" : "direct",
+          effective_gateway: devViaGw && targetGw ? targetGw.id : undefined,
           failover_active: false,
-          fwmark: config.global.direct_mark,
-          rt_table: "main",
-          kernel_route: "default dev pppoe-wan proto static metric 0",
+          fwmark:
+            devViaGw && targetGw
+              ? targetGw.fwmark || "0x00010000"
+              : config.global.direct_mark,
+          rt_table: devViaGw && targetGw ? targetGw.rt_table || 201 : "main",
+          kernel_route:
+            devViaGw && targetGw
+              ? `default via ${targetGw.ipv4} dev ${targetGw.iface || "lan4"} table ${targetGw.rt_table || 201}`
+              : "default dev pppoe-wan proto static metric 0",
           dns_upstream: config.global.dns_split
-            ? config.global.direct_dns[0] || "223.5.5.5#53"
+            ? devViaGw && targetGw
+              ? `${targetGw.dns_server || `${targetGw.ipv4}#53`} (${targetGw.id})`
+              : config.global.direct_dns[0] || "223.5.5.5#53"
             : undefined,
         };
       }
@@ -623,6 +663,173 @@ export function createMockClient(): OpenSplitClient {
         source,
         lines: combined.slice(-Math.max(1, Math.min(500, lines))),
         geo_update: clone(geoUpdateState),
+      };
+    },
+
+    async getTelemetry(): Promise<TelemetryResponse> {
+      const now = Math.floor(Date.now() / 1000);
+      const buildSeries = (base: number, dropTail = 0): RttSample[] =>
+        Array.from({ length: 24 }, (_, idx) => {
+          const ts = now - (23 - idx) * 10;
+          if (dropTail > 0 && idx >= 24 - dropTail) {
+            return { ts, ok: false, ms: null };
+          }
+          const wave = Math.sin(idx * 0.65) * 0.28 + ((idx % 4) * 0.08);
+          return { ts, ok: true, ms: Number(Math.max(0.3, base + wave).toFixed(1)) };
+        });
+
+      return {
+        ok: true,
+        rtt_history: {
+          gw_main: { v4: buildSeries(0.8), v6: buildSeries(1.2) },
+          gw_backup: { v4: buildSeries(1.6), v6: buildSeries(2.1, 4) },
+        },
+        events: [
+          {
+            ts: now - 920,
+            gateway: "gw_backup",
+            family: "v6",
+            from: "up",
+            to: "down",
+            effective: "direct",
+          },
+          {
+            ts: now - 7_200,
+            gateway: "gw_main",
+            family: "v4",
+            from: "down",
+            to: "up",
+            effective: "gw_main",
+          },
+          {
+            ts: now - 7_420,
+            gateway: "gw_main",
+            family: "v4",
+            from: "up",
+            to: "down",
+            effective: "gw_backup",
+          },
+        ],
+      };
+    },
+
+    async getFlows(req: FlowsRequest = {}): Promise<FlowsResponse> {
+      const allFlows: FlowEntry[] = [
+        {
+          family: "ipv4",
+          proto: "tcp",
+          state: "ESTABLISHED",
+          src: "192.168.1.100",
+          sport: "51842",
+          dst: "117.185.16.82",
+          dport: "443",
+          packets: 18420,
+          bytes: 24_810_240,
+          mark: "0x00fe0000",
+          bucket: "direct",
+          offloaded: true,
+        },
+        {
+          family: "ipv6",
+          proto: "udp",
+          state: "ESTABLISHED",
+          src: "240e:3b4:1234:5600::100",
+          sport: "59210",
+          dst: "2400:da00:2::29",
+          dport: "443",
+          packets: 9410,
+          bytes: 11_420_160,
+          mark: "0x00fe0000",
+          bucket: "direct",
+          offloaded: true,
+        },
+        {
+          family: "ipv4",
+          proto: "tcp",
+          state: "ESTABLISHED",
+          src: "192.168.1.88",
+          sport: "60412",
+          dst: "104.18.32.47",
+          dport: "443",
+          packets: 6210,
+          bytes: 8_940_120,
+          mark: "0x00010000",
+          bucket: "gw_main",
+          offloaded: true,
+        },
+        {
+          family: "ipv4",
+          proto: "tcp",
+          state: "ESTABLISHED",
+          src: "192.168.1.50",
+          sport: "54018",
+          dst: "140.82.121.4",
+          dport: "443",
+          packets: 2180,
+          bytes: 3_120_880,
+          mark: "0x00010000",
+          bucket: "gw_main",
+          offloaded: false,
+        },
+        {
+          family: "ipv4",
+          proto: "udp",
+          state: "ESTABLISHED",
+          src: "192.168.1.62",
+          sport: "49811",
+          dst: "223.5.5.5",
+          dport: "53",
+          packets: 84,
+          bytes: 9_620,
+          mark: "0x00fe0000",
+          bucket: "direct",
+          offloaded: false,
+        },
+      ];
+
+      const fSrc = (req.src_ip || "").trim().toLowerCase();
+      const fBucket = req.bucket || "all";
+      const fOffload = req.offload || "all";
+      const limit = req.limit || 80;
+
+      const filtered = allFlows
+        .filter((f) => {
+          if (fSrc && !f.src.toLowerCase().includes(fSrc)) return false;
+          if (fOffload === "offloaded" && !f.offloaded) return false;
+          if (fOffload === "software" && f.offloaded) return false;
+          if (fBucket === "direct" && f.bucket !== "direct") return false;
+          if (fBucket === "unmarked" && f.bucket !== "unmarked") return false;
+          if (fBucket === "gateway" && (f.bucket === "direct" || f.bucket === "unmarked")) {
+            return false;
+          }
+          if (
+            fBucket !== "all" &&
+            fBucket !== "direct" &&
+            fBucket !== "gateway" &&
+            fBucket !== "unmarked" &&
+            f.bucket !== fBucket
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, limit);
+
+      return {
+        ok: true,
+        source: "nf_conntrack",
+        summary: {
+          total_flows: allFlows.length,
+          offloaded_flows: allFlows.filter((f) => f.offloaded).length,
+          direct_flows: allFlows.filter((f) => f.bucket === "direct").length,
+          direct_offloaded: allFlows.filter((f) => f.bucket === "direct" && f.offloaded).length,
+          gateway_flows: allFlows.filter((f) => f.bucket !== "direct" && f.bucket !== "unmarked")
+            .length,
+          gateway_offloaded: allFlows.filter(
+            (f) => f.bucket !== "direct" && f.bucket !== "unmarked" && f.offloaded,
+          ).length,
+        },
+        flows: filtered,
       };
     },
 

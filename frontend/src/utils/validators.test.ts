@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyScenarioPreset,
+  lintOpenSplitConfig,
+  parseImportedConfig,
+  serializeExportConfig,
+} from "./configLint";
+import {
   formatBytes,
   formatLatency,
   isLinkLocalV6,
@@ -139,5 +145,84 @@ describe("Gateway UCI invariants & formatters", () => {
     expect(formatLatency(0.74)).toBe("0.7 ms");
     expect(formatLatency(14.6)).toBe("15 ms");
     expect(formatLatency(null)).toBe("-");
+  });
+});
+
+describe("Config lint, import/export, and scenario wizard", () => {
+  const baseConfig = applyScenarioPreset(
+    {
+      global: {
+        enabled: true,
+        lan_ifaces: ["br-lan"],
+        wan_ifaces: ["wan"],
+        wan6_ifaces: ["wan6"],
+        default_policy: "direct",
+        dns_split: true,
+        direct_dns: [],
+        geo_mirror: "jsdelivr",
+        geo_custom_base_url: "",
+        auto_update: true,
+        auto_update_cron: "30 4 * * 1",
+        geosite_timeout: "6h",
+        dnsmasq_conf_dir: "auto",
+        nss_mode: "auto",
+        defunct_on_failover: true,
+        defunct_on_failback: false,
+        mark_mask: "0x00ff0000",
+        direct_mark: "0x00fe0000",
+        log_level: "info",
+      },
+      gateways: [],
+      rules: [],
+      devices: [],
+    },
+    "cn_direct",
+  );
+
+  it("round-trips exported JSON configuration cleanly", () => {
+    const exported = serializeExportConfig(baseConfig);
+    const parsed = parseImportedConfig(exported);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.config.gateways[0].id).toBe("gw_main");
+      expect(parsed.config.rules[0].geoip).toContain("cn");
+    }
+    expect(parseImportedConfig("{bad json").ok).toBe(false);
+    expect(parseImportedConfig('{"global":{}}').ok).toBe(false);
+  });
+
+  it("flags broken gateway references and missing IPv6 PD coverage", () => {
+    const broken = {
+      ...baseConfig,
+      gateways: [{ ...baseConfig.gateways[0], ipv6: "" }],
+      devices: [
+        {
+          id: "d1",
+          enabled: true,
+          name: "TV",
+          action: "gateway" as const,
+          gateway: "gw_missing",
+          mac: "aa:bb:cc:dd:ee:01",
+          ipv4: "",
+          ipv6: "",
+          ipv6_suffix: "",
+          comment: "",
+        },
+      ],
+    };
+    const issues = lintOpenSplitConfig(
+      broken,
+      { lan_ipv6_prefixes: ["2408:820c::/56"] },
+      identityT,
+    );
+    expect(issues.some((i) => i.level === "error" && i.page === "devices")).toBe(true);
+    expect(issues.some((i) => i.level === "warning" && i.page === "gateways")).toBe(true);
+  });
+
+  it("builds dual_ha scenario with primary -> backup -> direct failover chain", () => {
+    const ha = applyScenarioPreset(baseConfig, "dual_ha");
+    expect(ha.gateways.length).toBeGreaterThanOrEqual(2);
+    expect(ha.gateways[0].fallback_gateway).toBe(ha.gateways[1].id);
+    expect(ha.gateways[1].fallback_gateway).toBe("direct");
   });
 });

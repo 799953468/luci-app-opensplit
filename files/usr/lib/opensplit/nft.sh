@@ -270,7 +270,8 @@ ${_v4}"
 ${_v6}"
 	done
 
-	# Collect per-device direct bypass entries
+	# Collect enabled per-device policies (direct bypass or forced gateway)
+	_enabled_devs=""
 	_dir_macs=""
 	_dir_v4s=""
 	_dir_v6s=""
@@ -279,28 +280,41 @@ ${_v6}"
 		_en="$(uci_get_bool opensplit "$_dev_sec" enabled 1)"
 		[ "$_en" = "1" ] || continue
 
-		_dm="$(uci_get_option opensplit "$_dev_sec" mac "")"
-		if [ -n "$_dm" ] && is_valid_mac "$_dm"; then
-			_dir_macs="${_dir_macs}
+		_dev_act="$(uci_get_option opensplit "$_dev_sec" action direct)"
+		if [ "$_dev_act" = "gateway" ]; then
+			_dev_gw="$(uci_get_option opensplit "$_dev_sec" gateway "")"
+			if [ -z "$_dev_gw" ] || [ "$(gw_var "$_dev_gw" ENABLED)" != "1" ]; then
+				log_warn "Device '$_dev_sec' references disabled/unknown gateway '$_dev_gw'; skipping"
+				continue
+			fi
+		fi
+
+		_enabled_devs="${_enabled_devs}${_enabled_devs:+ }${_dev_sec}"
+
+		if [ "$_dev_act" != "gateway" ]; then
+			_dm="$(uci_get_option opensplit "$_dev_sec" mac "")"
+			if [ -n "$_dm" ] && is_valid_mac "$_dm"; then
+				_dir_macs="${_dir_macs}
 $(normalize_mac "$_dm")"
-		fi
+			fi
 
-		_d4="$(uci_get_option opensplit "$_dev_sec" ipv4 "")"
-		if [ -n "$_d4" ] && is_valid_ipv4_cidr "$_d4"; then
-			_dir_v4s="${_dir_v4s}
+			_d4="$(uci_get_option opensplit "$_dev_sec" ipv4 "")"
+			if [ -n "$_d4" ] && is_valid_ipv4_cidr "$_d4"; then
+				_dir_v4s="${_dir_v4s}
 ${_d4}"
-		fi
+			fi
 
-		_d6="$(uci_get_option opensplit "$_dev_sec" ipv6 "")"
-		if [ -n "$_d6" ] && is_valid_ipv6_cidr "$_d6"; then
-			_dir_v6s="${_dir_v6s}
+			_d6="$(uci_get_option opensplit "$_dev_sec" ipv6 "")"
+			if [ -n "$_d6" ] && is_valid_ipv6_cidr "$_d6"; then
+				_dir_v6s="${_dir_v6s}
 ${_d6}"
-		fi
+			fi
 
-		_dsuf="$(uci_get_option opensplit "$_dev_sec" ipv6_suffix "")"
-		if [ -n "$_dsuf" ] && is_valid_ipv6_suffix "$_dsuf"; then
-			_dir_suffixes="${_dir_suffixes}
+			_dsuf="$(uci_get_option opensplit "$_dev_sec" ipv6_suffix "")"
+			if [ -n "$_dsuf" ] && is_valid_ipv6_suffix "$_dsuf"; then
+				_dir_suffixes="${_dir_suffixes}
 ${_dsuf}"
+			fi
 		fi
 	done
 
@@ -354,6 +368,12 @@ table inet opensplit {
 EOF
 	for _gw in $GW_ENABLED_IDS; do
 		printf '    counter %s { }\n' "$(nft_gw_counter_name "$_gw")"
+	done
+	for _r in $_rules; do
+		printf '    counter cnt_rule_%s { }\n' "$(sanitize_tag "$_r")"
+	done
+	for _dev_sec in $_enabled_devs; do
+		printf '    counter cnt_dev_%s { }\n' "$(sanitize_tag "$_dev_sec")"
 	done
 	cat <<EOF
 
@@ -537,19 +557,39 @@ EOF
 	_nft_emit_count_reply_rules "        " ""
 	printf '    }\n'
 
-	# --- Per-Device Direct Bypass Chain ---
+	# --- Per-Device Policy Chain (direct bypass or forced gateway, with per-device hit counters) ---
+	printf '\n    chain bypass_devices {\n'
+	for _dev_sec in $_enabled_devs; do
+		_sd="$(sanitize_tag "$_dev_sec")"
+		_dev_act="$(uci_get_option opensplit "$_dev_sec" action direct)"
+		_dev_target="action_direct"
+		if [ "$_dev_act" = "gateway" ]; then
+			_dev_gw="$(uci_get_option opensplit "$_dev_sec" gateway "")"
+			_dev_target="$(nft_gw_chain_name "$_dev_gw")"
+		fi
+		_dm="$(uci_get_option opensplit "$_dev_sec" mac "")"
+		if [ -n "$_dm" ] && is_valid_mac "$_dm"; then
+			printf '        ether saddr %s counter name "cnt_dev_%s" jump %s\n' "$(normalize_mac "$_dm")" "$_sd" "$_dev_target"
+		fi
+		_d4="$(uci_get_option opensplit "$_dev_sec" ipv4 "")"
+		if [ -n "$_d4" ] && is_valid_ipv4_cidr "$_d4"; then
+			printf '        ip saddr %s counter name "cnt_dev_%s" jump %s\n' "$_d4" "$_sd" "$_dev_target"
+		fi
+		_d6="$(uci_get_option opensplit "$_dev_sec" ipv6 "")"
+		if [ -n "$_d6" ] && is_valid_ipv6_cidr "$_d6"; then
+			printf '        ip6 saddr %s counter name "cnt_dev_%s" jump %s\n' "$_d6" "$_sd" "$_dev_target"
+		fi
+		_dsuf="$(uci_get_option opensplit "$_dev_sec" ipv6_suffix "")"
+		if [ -n "$_dsuf" ] && is_valid_ipv6_suffix "$_dsuf"; then
+			printf '        ip6 saddr & ::ffff:ffff:ffff:ffff == %s counter name "cnt_dev_%s" jump %s\n' "$_dsuf" "$_sd" "$_dev_target"
+		fi
+	done
 	cat <<EOF
-
-    chain bypass_devices {
         ether saddr @direct_macs jump action_direct
         ip saddr @direct_src_v4 jump action_direct
         ip6 saddr @direct_src_v6 jump action_direct
+    }
 EOF
-	printf '%s\n' "$_dir_suffixes" | sort -u | while IFS= read -r _suf; do
-		[ -n "$_suf" ] || continue
-		printf '        ip6 saddr & ::ffff:ffff:ffff:ffff == %s jump action_direct\n' "$_suf"
-	done
-	printf '    }\n'
 
 	# --- Main Ingress Classification Chain ---
 	cat <<EOF
@@ -703,9 +743,9 @@ v6|ip6 daddr @rule_${_sr}_dom_v6
 				[ -n "$_dexpr" ] && _rule_line="${_rule_line}${_rule_line:+ }${_dexpr}"
 
 				if [ -n "$_rule_line" ]; then
-					printf '        %s jump %s\n' "$_rule_line" "$_target_chain"
+					printf '        %s counter name "cnt_rule_%s" jump %s\n' "$_rule_line" "$_sr" "$_target_chain"
 				else
-					printf '        jump %s\n' "$_target_chain"
+					printf '        counter name "cnt_rule_%s" jump %s\n' "$_sr" "$_target_chain"
 				fi
 			done
 		done
@@ -1192,7 +1232,7 @@ nft_get_counters_json() {
 			_k="$(json_str "$_gw")"
 			_gw_z="${_gw_z}${_gw_z:+,}${_k}:0"
 		done
-		printf '{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{%s},"gateway_bytes":{%s}}' \
+		printf '{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{%s},"gateway_bytes":{%s},"rule_packets":{},"rule_bytes":{},"device_packets":{},"device_bytes":{}}' \
 			"$_rules_cnt" "$_dev_cnt" "$_gw_z" "$_gw_z"
 		return 0
 	fi
@@ -1207,7 +1247,7 @@ nft_get_counters_json() {
 		esac
 	fi
 
-	# Build gateway mappings for single-pass awk parsing
+	# Build gateway, rule, and device named-counter mappings for single-pass awk parsing
 	_gw_cnt_map=""
 	_gw_chain_map=""
 	_gw_mark_map=""
@@ -1222,12 +1262,26 @@ nft_get_counters_json() {
 		fi
 	done
 
+	_rule_cnt_map=""
+	for _r in $(uci_list_sections opensplit rule); do
+		_sr="$(sanitize_tag "$_r")"
+		_rule_cnt_map="${_rule_cnt_map}${_rule_cnt_map:+ }cnt_rule_${_sr}=${_r}"
+	done
+
+	_dev_cnt_map=""
+	for _d in $(uci_list_sections opensplit bypass_device); do
+		_sd="$(sanitize_tag "$_d")"
+		_dev_cnt_map="${_dev_cnt_map}${_dev_cnt_map:+ }cnt_dev_${_sd}=${_d}"
+	done
+
 	_nft_lines=""
 	if [ -n "$_nft_out" ]; then
 		_nft_lines="$(printf '%s\n' "$_nft_out" | awk \
 			-v gw_cnt_map="$_gw_cnt_map" \
 			-v gw_chain_map="$_gw_chain_map" \
 			-v gw_mark_map="$_gw_mark_map" \
+			-v rule_cnt_map="$_rule_cnt_map" \
+			-v dev_cnt_map="$_dev_cnt_map" \
 			-v direct_mark="$OPENSPLIT_DIRECT_MARK" '
 			BEGIN {
 				cnt_to_bucket["cnt_direct"] = "direct"
@@ -1235,6 +1289,16 @@ nft_get_counters_json() {
 				for (i = 1; i <= n; i++) {
 					eq = index(a[i], "=")
 					if (eq > 1) cnt_to_bucket[substr(a[i], 1, eq - 1)] = substr(a[i], eq + 1)
+				}
+				n = split(rule_cnt_map, a, " ")
+				for (i = 1; i <= n; i++) {
+					eq = index(a[i], "=")
+					if (eq > 1) cnt_to_rule[substr(a[i], 1, eq - 1)] = substr(a[i], eq + 1)
+				}
+				n = split(dev_cnt_map, a, " ")
+				for (i = 1; i <= n; i++) {
+					eq = index(a[i], "=")
+					if (eq > 1) cnt_to_dev[substr(a[i], 1, eq - 1)] = substr(a[i], eq + 1)
 				}
 				chain_to_bucket["action_direct"] = "direct"
 				n = split(gw_chain_map, a, " ")
@@ -1248,27 +1312,53 @@ nft_get_counters_json() {
 					if (eq > 1) mark_to_bucket[tolower(substr(a[i], 1, eq - 1))] = substr(a[i], eq + 1)
 				}
 				dm_low = tolower(direct_mark)
+				cur_kind = ""
 				cur_cnt = ""
 				cur_chain = ""
 				found_named = 0
 			}
-			# Named counter block: counter cnt_direct { packets X bytes Y }
-			$1 == "counter" && ($2 in cnt_to_bucket) {
-				cur_cnt = cnt_to_bucket[$2]
-				found_named = 1
-				for (i = 3; i <= NF; i++) {
-					if ($i == "packets" && i < NF) named_p[cur_cnt] += $(i+1) + 0
-					if ($i == "bytes" && i < NF)   named_b[cur_cnt] += $(i+1) + 0
+			# Named counter block: counter cnt_direct / cnt_gw_* / cnt_rule_* / cnt_dev_*
+			$1 == "counter" && (($2 in cnt_to_bucket) || ($2 in cnt_to_rule) || ($2 in cnt_to_dev)) {
+				if ($2 in cnt_to_bucket) {
+					cur_kind = "NFT"
+					cur_cnt = cnt_to_bucket[$2]
+					found_named = 1
+				} else if ($2 in cnt_to_rule) {
+					cur_kind = "RULE"
+					cur_cnt = cnt_to_rule[$2]
+				} else {
+					cur_kind = "DEV"
+					cur_cnt = cnt_to_dev[$2]
 				}
-				if ($0 ~ /\}/) cur_cnt = ""
+				for (i = 3; i <= NF; i++) {
+					if ($i == "packets" && i < NF) {
+						if (cur_kind == "NFT") named_p[cur_cnt] += $(i+1) + 0
+						else if (cur_kind == "RULE") rule_p[cur_cnt] += $(i+1) + 0
+						else dev_p[cur_cnt] += $(i+1) + 0
+					}
+					if ($i == "bytes" && i < NF) {
+						if (cur_kind == "NFT") named_b[cur_cnt] += $(i+1) + 0
+						else if (cur_kind == "RULE") rule_b[cur_cnt] += $(i+1) + 0
+						else dev_b[cur_cnt] += $(i+1) + 0
+					}
+				}
+				if ($0 ~ /\}/) { cur_cnt = ""; cur_kind = "" }
 				next
 			}
 			cur_cnt != "" {
 				for (i = 1; i <= NF; i++) {
-					if ($i == "packets" && i < NF) named_p[cur_cnt] += $(i+1) + 0
-					if ($i == "bytes" && i < NF)   named_b[cur_cnt] += $(i+1) + 0
+					if ($i == "packets" && i < NF) {
+						if (cur_kind == "NFT") named_p[cur_cnt] += $(i+1) + 0
+						else if (cur_kind == "RULE") rule_p[cur_cnt] += $(i+1) + 0
+						else dev_p[cur_cnt] += $(i+1) + 0
+					}
+					if ($i == "bytes" && i < NF) {
+						if (cur_kind == "NFT") named_b[cur_cnt] += $(i+1) + 0
+						else if (cur_kind == "RULE") rule_b[cur_cnt] += $(i+1) + 0
+						else dev_b[cur_cnt] += $(i+1) + 0
+					}
 				}
-				if ($0 ~ /\}/) cur_cnt = ""
+				if ($0 ~ /\}/) { cur_cnt = ""; cur_kind = "" }
 				next
 			}
 			# Legacy fallback: inline chain rule counters (action_direct, prerouting, mark_gw_*, restore_marks)
@@ -1319,6 +1409,12 @@ nft_get_counters_json() {
 						printf "NFT\t%s\t%.0f\t%.0f\n", b, leg_p[b] + 0, leg_b[b] + 0
 					}
 				}
+				for (r in rule_b) {
+					printf "RULE\t%s\t%.0f\t%.0f\n", r, rule_p[r] + 0, rule_b[r] + 0
+				}
+				for (d in dev_b) {
+					printf "DEV\t%s\t%.0f\t%.0f\n", d, dev_p[d] + 0, dev_b[d] + 0
+				}
 			}')"
 	fi
 
@@ -1345,10 +1441,21 @@ nft_get_counters_json() {
 			} else if (src == "CT") {
 				ct_p[b] = p
 				ct_b[b] = by
+			} else if (src == "RULE") {
+				rp[b] = p
+				rb[b] = by
+			} else if (src == "DEV") {
+				devp[b] = p
+				devb[b] = by
 			}
 		}
 		function pick_max(a, b) {
 			return (a + 0 >= b + 0) ? (a + 0) : (b + 0)
+		}
+		function json_esc_key(s) {
+			gsub(/\\/, "\\\\", s)
+			gsub(/"/, "\\\"", s)
+			return s
 		}
 		END {
 			dp = pick_max(nft_p["direct"], ct_p["direct"])
@@ -1365,10 +1472,24 @@ nft_get_counters_json() {
 					gp_json = gp_json ","
 					gb_json = gb_json ","
 				}
-				gp_json = gp_json sprintf("\"%s\":%.0f", g, gp)
-				gb_json = gb_json sprintf("\"%s\":%.0f", g, gb)
+				gp_json = gp_json sprintf("\"%s\":%.0f", json_esc_key(g), gp)
+				gb_json = gb_json sprintf("\"%s\":%.0f", json_esc_key(g), gb)
 			}
-			printf "{\"rules_count\":%d,\"bypass_devices_count\":%d,\"direct_packets\":%.0f,\"direct_bytes\":%.0f,\"gateway_packets\":{%s},\"gateway_bytes\":{%s}}", \
-				rules_cnt + 0, dev_cnt + 0, dp, db, gp_json, gb_json
+			rp_json = ""; rb_json = ""
+			for (k in rp) {
+				if (rp_json != "") { rp_json = rp_json ","; rb_json = rb_json "," }
+				ek = json_esc_key(k)
+				rp_json = rp_json sprintf("\"%s\":%.0f", ek, rp[k] + 0)
+				rb_json = rb_json sprintf("\"%s\":%.0f", ek, rb[k] + 0)
+			}
+			dvp_json = ""; dvb_json = ""
+			for (k in devp) {
+				if (dvp_json != "") { dvp_json = dvp_json ","; dvb_json = dvb_json "," }
+				ek = json_esc_key(k)
+				dvp_json = dvp_json sprintf("\"%s\":%.0f", ek, devp[k] + 0)
+				dvb_json = dvb_json sprintf("\"%s\":%.0f", ek, devb[k] + 0)
+			}
+			printf "{\"rules_count\":%d,\"bypass_devices_count\":%d,\"direct_packets\":%.0f,\"direct_bytes\":%.0f,\"gateway_packets\":{%s},\"gateway_bytes\":{%s},\"rule_packets\":{%s},\"rule_bytes\":{%s},\"device_packets\":{%s},\"device_bytes\":{%s}}", \
+				rules_cnt + 0, dev_cnt + 0, dp, db, gp_json, gb_json, rp_json, rb_json, dvp_json, dvb_json
 		}'
 }

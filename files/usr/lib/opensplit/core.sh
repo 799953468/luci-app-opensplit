@@ -1012,28 +1012,43 @@ core_test_route() {
 		fi
 	fi
 
-	# Stage 3: Per-device direct bypass
+	# Stage 3: Per-device policy (direct bypass or forced gateway)
 	if [ -z "$_matched_stage" ] && { [ -n "$_src_mac" ] || [ -n "$_src_ip" ]; }; then
 		for _dsec in $(uci_list_sections opensplit bypass_device); do
 			[ "$(uci_get_bool opensplit "$_dsec" enabled 1)" = "1" ] || continue
+			_d_act="$(uci_get_option opensplit "$_dsec" action direct)"
+			_d_gw="$(uci_get_option opensplit "$_dsec" gateway "")"
+			if [ "$_d_act" = "gateway" ] && { [ -z "$_d_gw" ] || [ "$(gw_var "$_d_gw" ENABLED)" != "1" ]; }; then
+				continue
+			fi
 			_dm="$(uci_get_option opensplit "$_dsec" mac "")"
 			_d4="$(uci_get_option opensplit "$_dsec" ipv4 "")"
 			_d6="$(uci_get_option opensplit "$_dsec" ipv6 "")"
 			_dsuf="$(uci_get_option opensplit "$_dsec" ipv6_suffix "")"
 
+			_dev_hit=0
 			if [ -n "$_src_mac" ] && [ -n "$_dm" ] && [ "$_src_mac" = "$(normalize_mac "$_dm")" ]; then
-				_matched_stage="bypass_device"; _matched_rule="$_dsec"; _cfg_action="direct"; break
-			fi
-			if [ -n "$_src_ip" ] && is_valid_ipv4 "$_src_ip" && [ -n "$_d4" ] && _ipv4_in_cidr "$_src_ip" "$_d4"; then
-				_matched_stage="bypass_device"; _matched_rule="$_dsec"; _cfg_action="direct"; break
-			fi
-			if [ -n "$_src_ip" ] && is_valid_ipv6 "$_src_ip"; then
+				_dev_hit=1
+			elif [ -n "$_src_ip" ] && is_valid_ipv4 "$_src_ip" && [ -n "$_d4" ] && _ipv4_in_cidr "$_src_ip" "$_d4"; then
+				_dev_hit=1
+			elif [ -n "$_src_ip" ] && is_valid_ipv6 "$_src_ip"; then
 				if [ -n "$_d6" ] && _ipv6_in_cidr "$_src_ip" "$_d6"; then
-					_matched_stage="bypass_device"; _matched_rule="$_dsec"; _cfg_action="direct"; break
+					_dev_hit=1
+				elif [ -n "$_dsuf" ] && _ipv6_matches_suffix "$_src_ip" "$_dsuf"; then
+					_dev_hit=1
 				fi
-				if [ -n "$_dsuf" ] && _ipv6_matches_suffix "$_src_ip" "$_dsuf"; then
-					_matched_stage="bypass_device"; _matched_rule="$_dsec"; _cfg_action="direct"; break
+			fi
+
+			if [ "$_dev_hit" = "1" ]; then
+				_matched_stage="bypass_device"
+				_matched_rule="$_dsec"
+				if [ "$_d_act" = "gateway" ]; then
+					_cfg_action="gateway"
+					_cfg_gw="$_d_gw"
+				else
+					_cfg_action="direct"
 				fi
+				break
 			fi
 		done
 	fi

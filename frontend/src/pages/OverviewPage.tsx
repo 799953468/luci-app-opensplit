@@ -18,14 +18,18 @@ import {
   Cpu,
   Database,
   Download,
+  History,
   RefreshCw,
   Route,
   Router,
   ShieldCheck,
   Terminal,
+  Zap,
 } from "lucide-react";
 import React, { useState } from "react";
+import { FlowsModal } from "../components/FlowsModal";
 import { LogsModal } from "../components/LogsModal";
+import { RttSparkline } from "../components/RttSparkline";
 import {
   GatewayStatusChip,
   LevelChip,
@@ -33,6 +37,9 @@ import {
 } from "../components/StatusPill";
 import { useI18n } from "../i18n";
 import type {
+  FlowsRequest,
+  FlowsResponse,
+  GatewayConfig,
   GeoUpdateState,
   LogSource,
   LogsResponse,
@@ -40,8 +47,10 @@ import type {
   NssCheckResponse,
   RouteTestRequest,
   RouteTestResponse,
+  RttSample,
   StackHealth,
   StatusResponse,
+  TelemetryResponse,
 } from "../types/opensplit";
 import {
   formatBytes,
@@ -54,6 +63,8 @@ import {
 interface OverviewPageProps {
   status: StatusResponse;
   nss: NssCheckResponse;
+  telemetry: TelemetryResponse;
+  gateways: GatewayConfig[];
   geoUpdateState: GeoUpdateState | null;
   isUpdatingGeo: boolean;
   isRefreshingNss: boolean;
@@ -61,6 +72,7 @@ interface OverviewPageProps {
   onRefreshNss: () => void;
   onTestRoute: (req: RouteTestRequest) => Promise<RouteTestResponse>;
   onFetchLogs: (lines: number, source: LogSource) => Promise<LogsResponse>;
+  onFetchFlows: (req: FlowsRequest) => Promise<FlowsResponse>;
   onToast: (
     title: string,
     variant?: "default" | "accent" | "success" | "warning" | "danger",
@@ -79,11 +91,13 @@ function StackBox({
   stack,
   ipAddr,
   isAuto,
+  samples,
 }: {
   family: "IPv4" | "IPv6";
   stack?: StackHealth;
   ipAddr?: string;
   isAuto?: boolean;
+  samples?: RttSample[];
 }) {
   const { t } = useI18n();
 
@@ -141,6 +155,7 @@ function StackBox({
           <span className="text-warning">{t("Failovers: %d", failovers)}</span>
         ) : null}
       </div>
+      <RttSparkline samples={samples} label={`${family} RTT`} />
     </div>
   );
 }
@@ -148,6 +163,8 @@ function StackBox({
 export function OverviewPage({
   status,
   nss,
+  telemetry,
+  gateways,
   geoUpdateState,
   isUpdatingGeo,
   isRefreshingNss,
@@ -155,11 +172,13 @@ export function OverviewPage({
   onRefreshNss,
   onTestRoute,
   onFetchLogs,
+  onFetchFlows,
   onToast,
 }: OverviewPageProps) {
   const { t } = useI18n();
 
   const [logsOpen, setLogsOpen] = useState(false);
+  const [flowsOpen, setFlowsOpen] = useState(false);
   const [target, setTarget] = useState("");
   const [proto, setProto] = useState("tcp");
   const [port, setPort] = useState("");
@@ -335,6 +354,16 @@ export function OverviewPage({
               <RefreshCw aria-hidden="true" className="size-3.5" />
             )}
             {t("Refresh NSS Audit")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onPress={() => setFlowsOpen(true)}
+            className="gap-1.5"
+          >
+            <Zap aria-hidden="true" className="size-3.5 text-success" />
+            {t("Inspect Flows")}
           </Button>
           <Button
             type="button"
@@ -546,12 +575,14 @@ export function OverviewPage({
                         family="IPv4"
                         stack={gw.v4}
                         ipAddr={gw.ipv4}
+                        samples={telemetry.rtt_history?.[gwId]?.v4}
                       />
                       <StackBox
                         family="IPv6"
                         stack={gw.v6}
                         ipAddr={gw.ipv6}
                         isAuto={Boolean(gw.ipv6_auto)}
+                        samples={telemetry.rtt_history?.[gwId]?.v6}
                       />
                     </div>
                   </div>
@@ -559,6 +590,68 @@ export function OverviewPage({
               })}
             </div>
           )}
+          {Array.isArray(telemetry.events) && telemetry.events.length > 0 ? (
+            <div className="border-t border-border p-3">
+              <Disclosure className="rounded-lg border border-border bg-surface-secondary/35">
+                <Disclosure.Heading>
+                  <Disclosure.Trigger className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <History aria-hidden="true" className="size-3.5 text-muted" />
+                      {t(
+                        "Failover & Recovery Timeline (%d)",
+                        telemetry.events.length,
+                      )}
+                    </span>
+                    <Disclosure.Indicator>
+                      <ChevronDown aria-hidden="true" className="size-4 text-muted" />
+                    </Disclosure.Indicator>
+                  </Disclosure.Trigger>
+                </Disclosure.Heading>
+                <Disclosure.Content>
+                  <Disclosure.Body className="divide-y divide-border border-t border-border p-0">
+                    {telemetry.events.slice(0, 15).map((ev, idx) => (
+                      <div
+                        key={`${ev.ts}-${ev.gateway}-${ev.family}-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="os-num text-muted">
+                            {formatTimestamp(ev.ts, t("Never"))}
+                          </span>
+                          <code className="os-code-pill">{ev.gateway}</code>
+                          <StatusChip
+                            label={ev.family === "v6" ? "IPv6" : "IPv4"}
+                            tone="default"
+                          />
+                          <StatusChip
+                            label={ev.from.toUpperCase()}
+                            tone={ev.from === "up" ? "success" : "danger"}
+                          />
+                          <ArrowRight
+                            aria-hidden="true"
+                            className="size-3 text-muted"
+                          />
+                          <StatusChip
+                            label={ev.to.toUpperCase()}
+                            tone={ev.to === "up" ? "success" : "danger"}
+                            dot
+                          />
+                        </div>
+                        <div className="text-muted">
+                          {t("Effective")}:{" "}
+                          <code className="os-code-pill">
+                            {ev.effective === "direct"
+                              ? t("Direct WAN")
+                              : ev.effective}
+                          </code>
+                        </div>
+                      </div>
+                    ))}
+                  </Disclosure.Body>
+                </Disclosure.Content>
+              </Disclosure>
+            </div>
+          ) : null}
         </Card.Content>
       </Card>
 
@@ -586,6 +679,16 @@ export function OverviewPage({
                   )}
                 </span>
               ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onPress={() => setFlowsOpen(true)}
+                className="gap-1 text-xs"
+              >
+                <Zap aria-hidden="true" className="size-3.5 text-success" />
+                {t("Inspect Flows")}
+              </Button>
             </div>
           </Card.Header>
 
@@ -1119,6 +1222,13 @@ export function OverviewPage({
         onClose={() => setLogsOpen(false)}
         onFetchLogs={onFetchLogs}
         onToast={onToast}
+      />
+
+      <FlowsModal
+        isOpen={flowsOpen}
+        onClose={() => setFlowsOpen(false)}
+        gateways={gateways}
+        onFetchFlows={onFetchFlows}
       />
     </div>
   );

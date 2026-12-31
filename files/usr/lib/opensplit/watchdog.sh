@@ -871,6 +871,7 @@ wd_run_cycle() {
 
 			_wd_var_set "$_gw" "$_fam" LAST_CHECK "$_now"
 			_wd_var_set "$_gw" "$_fam" LATENCY "$_WD_PROBE_LATENCY"
+			_wd_record_rtt_sample "$_now" "$_gw" "$_fam" "$_WD_PROBE_OK" "$_WD_PROBE_LATENCY"
 
 			_want="$_cur_st"
 			if [ "$_WD_PROBE_OK" = "1" ]; then
@@ -949,7 +950,7 @@ wd_run_cycle() {
 					_wd_var_set "$_gw" "$_fam" FAILOVERS $((_fc + 1))
 				fi
 				_any_transition=1
-				_transition_list="${_transition_list}${_gw}:${_fam}:${_new}
+				_transition_list="${_transition_list}${_gw}:${_fam}:${_old}:${_new}
 "
 			fi
 		done
@@ -987,9 +988,10 @@ wd_run_cycle() {
 	if [ -n "$_transition_list" ]; then
 		_WD_CACHED_DNS_JSON=""
 		_WD_LAST_NSS_TS=0
-		printf '%s' "$_transition_list" | while IFS=':' read -r _tgw _tfam _tnew; do
+		printf '%s' "$_transition_list" | while IFS=':' read -r _tgw _tfam _told _tnew; do
 			[ -n "$_tgw" ] || continue
 			_eff="$(route_resolve_effective_gateway "$_tgw" "$_tfam")"
+			_wd_record_failover_event "$_now" "$_tgw" "$_tfam" "$_told" "$_tnew" "$_eff"
 			_wd_execute_transition "$_tgw" "$_tfam" "$_tnew" "$_eff" || true
 		done
 	fi
@@ -1031,6 +1033,38 @@ wd_run_cycle() {
 # ------------------------------------------------------------------------------
 # Atomic state.json Writer (docs/ARCHITECTURE.md §9 Schema)
 # ------------------------------------------------------------------------------
+
+# Bounded tmpfs ring buffers for RTT sparklines & failover timeline (zero Flash wear)
+_wd_record_rtt_sample() {
+	_ts="$1"
+	_gw="$2"
+	_fam="$3"
+	_ok="$4"
+	_lat="$5"
+	_hist="${OPENSPLIT_STATE_DIR}/rtt_history.tsv"
+	_tmp="${_hist}.tmp.$$"
+	ensure_dir "$OPENSPLIT_STATE_DIR"
+	printf '%s\t%s\t%s\t%s\t%s\n' "$_ts" "$_gw" "$_fam" "$_ok" "$_lat" >> "$_hist" 2>/dev/null || return 0
+	if [ "$(wc -l < "$_hist" 2>/dev/null || echo 0)" -gt 280 ]; then
+		tail -n 240 "$_hist" > "$_tmp" 2>/dev/null && mv -f "$_tmp" "$_hist" 2>/dev/null || rm -f "$_tmp" 2>/dev/null || true
+	fi
+}
+
+_wd_record_failover_event() {
+	_ts="$1"
+	_gw="$2"
+	_fam="$3"
+	_old="$4"
+	_new="$5"
+	_eff="$6"
+	_ev="${OPENSPLIT_STATE_DIR}/failover_events.tsv"
+	_tmp="${_ev}.tmp.$$"
+	ensure_dir "$OPENSPLIT_STATE_DIR"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$_ts" "$_gw" "$_fam" "$_old" "$_new" "$_eff" >> "$_ev" 2>/dev/null || return 0
+	if [ "$(wc -l < "$_ev" 2>/dev/null || echo 0)" -gt 50 ]; then
+		tail -n 40 "$_ev" > "$_tmp" 2>/dev/null && mv -f "$_tmp" "$_ev" 2>/dev/null || rm -f "$_tmp" 2>/dev/null || true
+	fi
+}
 
 _wd_gateway_aggregate_status() {
 	_en="$1"

@@ -677,7 +677,7 @@ _short_hash8() {
 sanitize_tag() {
 	_raw="$1"
 	case "$_raw" in
-		file:*|url:*)
+		file:*|url:*|http://*|https://*)
 			printf 'custom_%s\n' "$(_short_hash8 "$_raw")"
 			;;
 		*)

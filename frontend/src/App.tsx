@@ -9,14 +9,16 @@ import { UNSAFE_PortalProvider } from "react-aria";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "./api/client";
 import { AppShell } from "./components/AppShell";
+import { ConfigToolsModal } from "./components/ConfigToolsModal";
 import { useTheme } from "./hooks/useTheme";
 import { I18nProvider, useI18n } from "./i18n";
 import { DevicesPage } from "./pages/DevicesPage";
 import { GatewaysPage } from "./pages/GatewaysPage";
-import { GeneralPage, validateGlobalConfig } from "./pages/GeneralPage";
+import { GeneralPage } from "./pages/GeneralPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { RulesPage } from "./pages/RulesPage";
 import type {
+  FlowsRequest,
   GeoUpdateState,
   LogSource,
   LuciBridge,
@@ -27,7 +29,9 @@ import type {
   PageKey,
   RouteTestRequest,
   StatusResponse,
+  TelemetryResponse,
 } from "./types/opensplit";
+import { lintOpenSplitConfig } from "./utils/configLint";
 
 function serializeConfig(cfg: OpenSplitConfig | null): string {
   return cfg ? JSON.stringify(cfg) : "";
@@ -60,7 +64,16 @@ function OpenSplitWorkspace({
 
   const [status, setStatus] = useState<StatusResponse>({});
   const [nss, setNss] = useState<NssCheckResponse>({});
+  const [telemetry, setTelemetry] = useState<TelemetryResponse>({
+    ok: true,
+    rtt_history: {},
+    events: [],
+  });
   const [config, setConfig] = useState<OpenSplitConfig | null>(null);
+  const [toolsModal, setToolsModal] = useState<{
+    open: boolean;
+    tab: "wizard" | "backup" | "lint";
+  }>({ open: false, tab: "wizard" });
   const [savedSnapshot, setSavedSnapshot] = useState<string>("");
   const [interfaces, setInterfaces] = useState<NetworkInterfaceInfo[]>([]);
   const [neighbors, setNeighbors] = useState<NeighborDevice[]>([]);
@@ -122,16 +135,19 @@ function OpenSplitWorkspace({
     setLoading(true);
     setLoadError(null);
     try {
-      const [st, nssRes, cfg, ifaces, neigh, logsInit] = await Promise.all([
-        client.getStatus(),
-        client.getNssCheck(),
-        client.loadConfig(),
-        client.listNetworkInterfaces(),
-        client.listNeighbors(),
-        client.getLogs(15, "geo").catch(() => ({})),
-      ]);
+      const [st, nssRes, telRes, cfg, ifaces, neigh, logsInit] =
+        await Promise.all([
+          client.getStatus(),
+          client.getNssCheck(),
+          client.getTelemetry(),
+          client.loadConfig(),
+          client.listNetworkInterfaces(),
+          client.listNeighbors(),
+          client.getLogs(15, "geo").catch(() => ({})),
+        ]);
       setStatus(st);
       setNss(nssRes);
+      setTelemetry(telRes);
       setConfig(cfg);
       setSavedSnapshot(serializeConfig(cfg));
       setInterfaces(ifaces);
@@ -155,10 +171,12 @@ function OpenSplitWorkspace({
     void loadAll();
   }, [loadAll]);
 
-  // Poll live status every 5s
+  // Poll live status every 5s and telemetry every 15s
   useEffect(() => {
     let active = true;
+    let tick = 0;
     const timer = window.setInterval(() => {
+      tick++;
       void client
         .getStatus()
         .then((st) => {
@@ -167,6 +185,16 @@ function OpenSplitWorkspace({
           }
         })
         .catch(() => {});
+      if (tick % 3 === 0) {
+        void client
+          .getTelemetry()
+          .then((tel) => {
+            if (active && tel && tel.ok !== false) {
+              setTelemetry(tel);
+            }
+          })
+          .catch(() => {});
+      }
     }, 5000);
     return () => {
       active = false;
@@ -268,6 +296,16 @@ function OpenSplitWorkspace({
     [client],
   );
 
+  const handleFetchFlows = useCallback(
+    (req: FlowsRequest) => client.getFlows(req),
+    [client],
+  );
+
+  const lintIssues = useMemo(
+    () => (config ? lintOpenSplitConfig(config, status, t) : []),
+    [config, status, t],
+  );
+
   const handleReloadService = useCallback(async () => {
     setIsReloading(true);
     try {
@@ -322,11 +360,11 @@ function OpenSplitWorkspace({
   const handleSave = useCallback(
     async (apply: boolean) => {
       if (!config) return;
-      const globalErrs = validateGlobalConfig(config.global, t);
-      const firstErr = Object.values(globalErrs)[0];
-      if (firstErr) {
-        setPage("general");
-        showToast(firstErr, "warning");
+      const blockingErr = lintIssues.find((issue) => issue.level === "error");
+      if (blockingErr) {
+        setPage(blockingErr.page);
+        setToolsModal({ open: true, tab: "lint" });
+        showToast(blockingErr.message, "danger");
         return;
       }
 
@@ -367,7 +405,7 @@ function OpenSplitWorkspace({
         setIsSaving(false);
       }
     },
-    [client, config, showToast, t],
+    [client, config, lintIssues, showToast, t],
   );
 
   const handleDiscard = useCallback(() => {
@@ -404,6 +442,10 @@ function OpenSplitWorkspace({
           isDirty={isDirty}
           isSaving={isSaving}
           isReloading={isReloading}
+          lintIssues={lintIssues}
+          onOpenConfigTools={(tab = "wizard") =>
+            setToolsModal({ open: true, tab })
+          }
           onReloadService={() => void handleReloadService()}
           onDiscardChanges={handleDiscard}
           onSaveOnly={() => void handleSave(false)}
@@ -440,6 +482,8 @@ function OpenSplitWorkspace({
                 <OverviewPage
                   status={status}
                   nss={nss}
+                  telemetry={telemetry}
+                  gateways={config.gateways}
                   geoUpdateState={geoUpdateState}
                   isUpdatingGeo={isUpdatingGeo}
                   isRefreshingNss={isRefreshingNss}
@@ -447,6 +491,7 @@ function OpenSplitWorkspace({
                   onRefreshNss={() => void handleRefreshNss()}
                   onTestRoute={handleTestRoute}
                   onFetchLogs={handleFetchLogs}
+                  onFetchFlows={handleFetchFlows}
                   onToast={showToast}
                 />
               ) : null}
@@ -487,6 +532,7 @@ function OpenSplitWorkspace({
                   rules={config.rules}
                   gateways={config.gateways}
                   globalCfg={config.global}
+                  stats={status.stats}
                   onChange={(nextRules) =>
                     setConfig((prev) =>
                       prev ? { ...prev, rules: nextRules } : prev,
@@ -498,7 +544,9 @@ function OpenSplitWorkspace({
               {page === "devices" ? (
                 <DevicesPage
                   devices={config.devices}
+                  gateways={config.gateways}
                   neighbors={neighbors}
+                  stats={status.stats}
                   isRefreshingNeighbors={isRefreshingNeighbors}
                   onChange={(nextDevices) =>
                     setConfig((prev) =>
@@ -512,6 +560,20 @@ function OpenSplitWorkspace({
             </>
           )}
         </AppShell>
+
+        {config ? (
+          <ConfigToolsModal
+            key={`${toolsModal.open}-${toolsModal.tab}`}
+            isOpen={toolsModal.open}
+            initialTab={toolsModal.tab}
+            onClose={() => setToolsModal((prev) => ({ ...prev, open: false }))}
+            config={config}
+            lintIssues={lintIssues}
+            onApplyConfig={(next) => setConfig(next)}
+            onNavigatePage={handleSelectPage}
+            onToast={showToast}
+          />
+        ) : null}
 
         {!portalContainer ? (
           <div

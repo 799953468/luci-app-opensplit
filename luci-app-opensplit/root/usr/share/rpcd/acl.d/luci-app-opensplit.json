@@ -4,7 +4,7 @@
 		"read": {
 			"uci": [ "opensplit", "network", "firewall" ],
 			"ubus": {
-				"opensplit": [ "status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors", "logs" ],
+				"opensplit": [ "status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors", "logs", "telemetry", "flows" ],
 				"network.interface": [ "dump" ]
 			}
 		},

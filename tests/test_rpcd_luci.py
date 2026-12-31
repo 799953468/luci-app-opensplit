@@ -32,7 +32,7 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
             rc, out, err = self._call_rpcd(sb, "list")
             self.assertEqual(rc, 0, f"rpcd list failed:\n{out}\n{err}")
             data = json.loads(out)
-            expected_methods = {"status", "nss_check", "update_geo", "test_route", "resolve_gateway_v6", "list_neighbors", "logs", "reload"}
+            expected_methods = {"status", "nss_check", "update_geo", "test_route", "resolve_gateway_v6", "list_neighbors", "logs", "telemetry", "flows", "reload"}
             self.assertEqual(set(data.keys()), expected_methods)
 
     def test_rpcd_status_and_nss_check(self) -> None:
@@ -200,6 +200,67 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
                     self.assertFalse(resp.get("ok"))
                     self.assertIn("error", resp)
 
+    def test_rpcd_telemetry_and_flows_with_injection_rejection(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            (sb.state_dir / "rtt_history.tsv").write_text(
+                "1700000010\tgw_main\tv4\t1\t0.8\n"
+                "1700000020\tgw_main\tv4\t1\t1.1\n"
+                "1700000020\tgw_main\tv6\t0\tnull\n",
+                encoding="utf-8",
+            )
+            (sb.state_dir / "failover_events.tsv").write_text(
+                "1700000020\tgw_main\tv6\tup\tdown\tdirect\n",
+                encoding="utf-8",
+            )
+            rc, out, err = self._call_rpcd(sb, "call", "telemetry", {})
+            self.assertEqual(rc, 0, f"rpcd telemetry failed:\n{out}\n{err}")
+            tel = json.loads(out)
+            self.assertTrue(tel.get("ok"))
+            self.assertEqual(len(tel["rtt_history"]["gw_main"]["v4"]), 2)
+            self.assertEqual(tel["events"][0]["effective"], "direct")
+
+            # Prepare mock /proc/net/nf_conntrack with [HW_OFFLOAD] direct & gw_main flows
+            proc_net = sb.sys_root / "proc" / "net"
+            proc_net.mkdir(parents=True, exist_ok=True)
+            (proc_net / "nf_conntrack").write_text(
+                "ipv4 2 tcp 6 300 ESTABLISHED src=192.168.1.50 dst=223.5.5.5 sport=51234 dport=443 packets=120 bytes=98000 src=223.5.5.5 dst=1.2.3.4 sport=443 dport=51234 packets=140 bytes=420000 [OFFLOAD] mark=16646144 use=2\n"
+                "ipv4 2 tcp 6 300 ESTABLISHED src=192.168.1.60 dst=8.8.8.8 sport=51235 dport=443 packets=30 bytes=12000 src=8.8.8.8 dst=10.10.10.1 sport=443 dport=51235 packets=40 bytes=85000 mark=65536 use=2\n",
+                encoding="utf-8",
+            )
+
+            rc, out, err = self._call_rpcd(sb, "call", "flows", {"bucket": "all", "offload": "all", "limit": 20})
+            self.assertEqual(rc, 0, f"rpcd flows failed:\n{out}\n{err}")
+            fl = json.loads(out)
+            self.assertTrue(fl.get("ok"), f"flows failed: {fl}")
+            self.assertEqual(fl["summary"]["total_flows"], 2)
+            self.assertEqual(fl["summary"]["direct_offloaded"], 1)
+            self.assertEqual(fl["summary"]["gateway_flows"], 1)
+            self.assertEqual(fl["flows"][0]["bucket"], "direct")
+            self.assertTrue(fl["flows"][0]["offloaded"])
+
+            # Filter by bucket=gateway
+            rc, out, err = self._call_rpcd(sb, "call", "flows", {"bucket": "gateway"})
+            self.assertEqual(rc, 0)
+            fl_gw = json.loads(out)
+            self.assertEqual(len(fl_gw["flows"]), 1)
+            self.assertEqual(fl_gw["flows"][0]["bucket"], "gw_main")
+
+            # Injection rejection
+            marker_file = sb.root / "pwned_flows_marker"
+            marker_posix = to_posix_path(marker_file)
+            for payload in (
+                {"src_ip": f"192.168.1.1; touch {marker_posix}"},
+                {"bucket": f"all; touch {marker_posix}"},
+                {"offload": "bad"},
+                {"limit": 999},
+            ):
+                with self.subTest(payload=payload):
+                    rc, out, err = self._call_rpcd(sb, "call", "flows", payload)
+                    self.assertFalse(marker_file.exists())
+                    resp = json.loads(out)
+                    self.assertFalse(resp.get("ok"))
+                    self.assertIn("error", resp)
+
     def test_rpcd_reload_and_update_geo(self) -> None:
         with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
             rc, out, err = self._call_rpcd(sb, "call", "reload", {})
@@ -242,7 +303,7 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
         entry = acl["luci-app-opensplit"]
         read_ubus = set(entry.get("read", {}).get("ubus", {}).get("opensplit", []))
         write_ubus = set(entry.get("write", {}).get("ubus", {}).get("opensplit", []))
-        self.assertEqual(read_ubus, {"status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors", "logs"})
+        self.assertEqual(read_ubus, {"status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors", "logs", "telemetry", "flows"})
         self.assertEqual(write_ubus, {"update_geo", "reload"})
         self.assertIn("opensplit", entry.get("read", {}).get("uci", []))
         self.assertIn("opensplit", entry.get("write", {}).get("uci", []))

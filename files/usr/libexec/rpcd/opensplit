@@ -1152,6 +1152,334 @@ method_logs() {
 		"${tail_json:-[]}"
 }
 
+method_telemetry() {
+	local hist_file ev_file rtt_json ev_json
+	hist_file="${OPENSPLIT_STATE_DIR}/rtt_history.tsv"
+	ev_file="${OPENSPLIT_STATE_DIR}/failover_events.tsv"
+
+	if [ -r "${hist_file}" ]; then
+		rtt_json=$(awk '
+		BEGIN { FS = "\t" }
+		function esc(s) {
+			gsub(/\\/, "\\\\", s)
+			gsub(/"/, "\\\"", s)
+			return s
+		}
+		NF >= 5 {
+			ts = $1 + 0
+			gw = $2
+			fam = $3
+			ok = ($4 == "1") ? "true" : "false"
+			lat = $5
+			if (gw == "" || (fam != "v4" && fam != "v6")) next
+			if (!(gw in seen_gw)) {
+				seen_gw[gw] = 1
+				gw_order[++gw_cnt] = gw
+			}
+			k = gw SUBSEP fam
+			c = ++cnt[k]
+			if (lat == "null" || lat == "" || lat !~ /^[0-9]+(\.[0-9]+)?$/) {
+				ms_val = "null"
+			} else {
+				ms_val = lat
+			}
+			pt = sprintf("{\"ts\":%d,\"ok\":%s,\"ms\":%s}", ts, ok, ms_val)
+			pts[k, c] = pt
+		}
+		END {
+			printf "{"
+			for (i = 1; i <= gw_cnt; i++) {
+				gw = gw_order[i]
+				if (i > 1) printf ","
+				printf "\"%s\":{", esc(gw)
+				for (fi = 1; fi <= 2; fi++) {
+					fam = (fi == 1) ? "v4" : "v6"
+					if (fi > 1) printf ","
+					printf "\"%s\":[", fam
+					k = gw SUBSEP fam
+					total = cnt[k] + 0
+					start = (total > 60) ? (total - 59) : 1
+					first = 1
+					for (j = start; j <= total; j++) {
+						if (!first) printf ","
+						first = 0
+						printf "%s", pts[k, j]
+					}
+					printf "]"
+				}
+				printf "}"
+			}
+			printf "}"
+		}' "${hist_file}" 2>/dev/null || printf '{}')
+	else
+		rtt_json="{}"
+	fi
+
+	if [ -r "${ev_file}" ]; then
+		ev_json=$(awk '
+		BEGIN { FS = "\t" }
+		function esc(s) {
+			gsub(/\\/, "\\\\", s)
+			gsub(/"/, "\\\"", s)
+			return s
+		}
+		NF >= 6 {
+			rows[++n] = sprintf("{\"ts\":%d,\"gateway\":\"%s\",\"family\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"effective\":\"%s\"}", \
+				$1 + 0, esc($2), esc($3), esc($4), esc($5), esc($6))
+		}
+		END {
+			min_i = (n > 30) ? (n - 29) : 1
+			printf "["
+			for (i = n; i >= min_i; i--) {
+				if (i < n) printf ","
+				printf "%s", rows[i]
+			}
+			printf "]"
+		}' "${ev_file}" 2>/dev/null || printf '[]')
+	else
+		ev_json="[]"
+	fi
+
+	[ -n "${rtt_json}" ] || rtt_json="{}"
+	[ -n "${ev_json}" ] || ev_json="[]"
+	printf '{"ok":true,"rtt_history":%s,"events":%s}\n' "${rtt_json}" "${ev_json}"
+}
+
+method_flows() {
+	local input_json src_ip_val bucket_val offload_val limit_val max_limit
+	local ct_file use_cmd mark_mask direct_mark gw_map
+	input_json="$(cat 2>/dev/null || true)"
+
+	src_ip_val="$(json_get_field "${input_json}" 'src_ip')"
+	bucket_val="$(json_get_field "${input_json}" 'bucket')"
+	offload_val="$(json_get_field "${input_json}" 'offload')"
+	limit_val="$(json_get_field "${input_json}" 'limit')"
+
+	if [ -n "${src_ip_val}" ] && ! validate_ip "${src_ip_val}"; then
+		printf '{"ok":false,"error":"Invalid src_ip: must be a valid IPv4 or IPv6 address"}\n'
+		return 0
+	fi
+
+	if [ -z "${bucket_val}" ]; then
+		bucket_val="all"
+	else
+		case "${bucket_val}" in
+			all|direct|gateway|unmarked) ;;
+			*)
+				if ! awk 'BEGIN { v = ARGV[1]; if (v !~ /^[a-z][a-z0-9_]{0,23}$/) exit 1; exit 0 }' "${bucket_val}"; then
+					printf '{"ok":false,"error":"Invalid bucket filter"}\n'
+					return 0
+				fi
+				;;
+		esac
+	fi
+
+	if [ -z "${offload_val}" ]; then
+		offload_val="all"
+	fi
+	case "${offload_val}" in
+		all|offloaded|software) ;;
+		*)
+			printf '{"ok":false,"error":"Invalid offload filter: must be all, offloaded, or software"}\n'
+			return 0
+			;;
+	esac
+
+	if [ -z "${limit_val}" ]; then
+		max_limit="80"
+	else
+		if ! awk 'BEGIN { v = ARGV[1]; if (v !~ /^[0-9]+$/) exit 1; n = v + 0; if (n < 1 || n > 200) exit 1; exit 0 }' "${limit_val}"; then
+			printf '{"ok":false,"error":"Invalid limit: must be an integer between 1 and 200"}\n'
+			return 0
+		fi
+		max_limit="${limit_val}"
+	fi
+
+	ct_file="${SYS_ROOT}/proc/net/nf_conntrack"
+	use_cmd="0"
+	if [ ! -r "${ct_file}" ]; then
+		if [ -z "${SYS_ROOT}" ] && command -v conntrack >/dev/null 2>&1; then
+			use_cmd="1"
+		else
+			printf '{"ok":true,"source":"none","summary":{"total_flows":0,"offloaded_flows":0,"direct_flows":0,"direct_offloaded":0,"gateway_flows":0,"gateway_offloaded":0},"flows":[]}\n'
+			return 0
+		fi
+	fi
+
+	mark_mask="$(conf_get_global "mark_mask" "0x00ff0000")"
+	direct_mark="$(conf_get_global "direct_mark" "0x00fe0000")"
+
+	# Build gateway fwmark map "<hex>=<gw_id>" from UCI config (supports auto-allocated marks if explicit missing)
+	gw_map="$(
+		if [ -r "${OPENSPLIT_UCI_CONF_DIR}/opensplit" ]; then
+			awk '
+			/^[ \t]*config[ \t]+gateway[ \t]+/ {
+				sec = $3
+				gsub(/[\047"]/, "", sec)
+				cur = sec
+				if (cur != "" && !(cur in seen)) {
+					seen[cur] = 1
+					order[++n] = cur
+				}
+				next
+			}
+			/^[ \t]*config[ \t]+/ { cur = ""; next }
+			cur != "" && /^[ \t]*option[ \t]+fwmark[ \t]+/ {
+				v = $3; gsub(/[\047"]/, "", v)
+				fm[cur] = tolower(v)
+			}
+			END {
+				for (i = 1; i <= n; i++) {
+					g = order[i]
+					m = (fm[g] != "") ? fm[g] : sprintf("0x%08x", i * 65536)
+					printf "%s=%s ", m, g
+				}
+			}' "${OPENSPLIT_UCI_CONF_DIR}/opensplit" 2>/dev/null || true
+		fi
+	)"
+
+	{
+		if [ "${use_cmd}" = "1" ]; then
+			conntrack -L 2>/dev/null || true
+		else
+			cat "${ct_file}" 2>/dev/null || true
+		fi
+	} | awk \
+		-v f_src="$(printf '%s' "${src_ip_val}" | tr 'A-F' 'a-f')" \
+		-v f_bucket="${bucket_val}" \
+		-v f_offload="${offload_val}" \
+		-v max_limit="${max_limit}" \
+		-v mark_mask_hex="${mark_mask}" \
+		-v direct_mark_hex="${direct_mark}" \
+		-v gw_map="${gw_map}" '
+	function hex2dec(h,    i, c, d, val) {
+		sub(/^0[xX]/, "", h)
+		h = tolower(h)
+		val = 0
+		for (i = 1; i <= length(h); i++) {
+			c = substr(h, i, 1)
+			d = index("0123456789abcdef", c) - 1
+			if (d < 0) return 0
+			val = val * 16 + d
+		}
+		return val
+	}
+	function bit_and(a, b,    res, bit) {
+		res = 0; bit = 1
+		while (a > 0 && b > 0) {
+			if ((a % 2) == 1 && (b % 2) == 1) res += bit
+			a = int(a / 2); b = int(b / 2); bit *= 2
+		}
+		return res
+	}
+	function esc(s) {
+		gsub(/\\/, "\\\\", s)
+		gsub(/"/, "\\\"", s)
+		return s
+	}
+	BEGIN {
+		mask_dec = hex2dec(mark_mask_hex)
+		direct_dec = hex2dec(direct_mark_hex)
+		n = split(gw_map, pairs, " ")
+		for (i = 1; i <= n; i++) {
+			eq = index(pairs[i], "=")
+			if (eq > 1) {
+				mk = hex2dec(substr(pairs[i], 1, eq - 1))
+				if (mk > 0) mark_to_gw[mk] = substr(pairs[i], eq + 1)
+			}
+		}
+		tot = 0; tot_off = 0; dir_tot = 0; dir_off = 0; gw_tot = 0; gw_off = 0
+		matched = 0
+	}
+	{
+		if (NF < 5) next
+		if ($1 == "ipv4" || $1 == "ipv6") {
+			fam = $1; proto = $3
+		} else {
+			proto = $1; fam = (index($0, ":") > 0) ? "ipv6" : "ipv4"
+		}
+		offloaded = (index($0, "[OFFLOAD]") > 0 || index($0, "[HW_OFFLOAD]") > 0) ? 1 : 0
+		src = ""; dst = ""; sp = ""; dp = ""; state = ""
+		pkts = 0; bytes = 0; mark = 0
+		for (i = 1; i <= NF; i++) {
+			tok = $i
+			if (index(tok, "src=") == 1) { if (src == "") src = tolower(substr(tok, 5)) }
+			else if (index(tok, "dst=") == 1) { if (dst == "") dst = tolower(substr(tok, 5)) }
+			else if (index(tok, "sport=") == 1) { if (sp == "") sp = substr(tok, 7) }
+			else if (index(tok, "dport=") == 1) { if (dp == "") dp = substr(tok, 7) }
+			else if (index(tok, "packets=") == 1) { pkts += substr(tok, 9) + 0 }
+			else if (index(tok, "bytes=") == 1) { bytes += substr(tok, 7) + 0 }
+			else if (index(tok, "mark=") == 1) { mark = substr(tok, 6) + 0 }
+			else if (state == "" && (tok == "ESTABLISHED" || tok == "SYN_SENT" || tok == "TIME_WAIT" || tok == "CLOSE_WAIT" || tok == "FIN_WAIT")) {
+				state = tok
+			}
+		}
+		if (src == "" || dst == "") next
+
+		masked = (mark > 0) ? bit_and(mark, mask_dec) : 0
+		bkt = "unmarked"
+		if (masked > 0) {
+			if (masked == direct_dec) bkt = "direct"
+			else if (masked in mark_to_gw) bkt = mark_to_gw[masked]
+			else bkt = sprintf("mark_0x%x", masked)
+		}
+
+		tot++
+		if (offloaded) tot_off++
+		if (bkt == "direct") {
+			dir_tot++
+			if (offloaded) dir_off++
+		} else if (bkt != "unmarked") {
+			gw_tot++
+			if (offloaded) gw_off++
+		}
+
+		if (f_src != "" && src != f_src) next
+		if (f_offload == "offloaded" && !offloaded) next
+		if (f_offload == "software" && offloaded) next
+		if (f_bucket == "direct" && bkt != "direct") next
+		if (f_bucket == "unmarked" && bkt != "unmarked") next
+		if (f_bucket == "gateway" && (bkt == "direct" || bkt == "unmarked")) next
+		if (f_bucket != "all" && f_bucket != "direct" && f_bucket != "gateway" && f_bucket != "unmarked" && bkt != f_bucket) next
+
+		# Bounded top-K buffer avoids storing/scanning thousands of tiny flows
+		if (matched < max_limit) {
+			matched++
+			slot = matched
+		} else {
+			if (bytes <= min_b) next
+			slot = min_i
+		}
+		m_bytes[slot] = bytes
+		m_json[slot] = sprintf("{\"family\":\"%s\",\"proto\":\"%s\",\"state\":\"%s\",\"src\":\"%s\",\"sport\":\"%s\",\"dst\":\"%s\",\"dport\":\"%s\",\"packets\":%.0f,\"bytes\":%.0f,\"mark\":\"0x%08x\",\"bucket\":\"%s\",\"offloaded\":%s}", \
+			esc(fam), esc(proto), esc(state), esc(src), esc(sp), esc(dst), esc(dp), pkts, bytes, mark, esc(bkt), offloaded ? "true" : "false")
+		if (matched >= max_limit) {
+			min_i = 1; min_b = m_bytes[1]
+			for (i = 2; i <= matched; i++) {
+				if (m_bytes[i] < min_b) { min_b = m_bytes[i]; min_i = i }
+			}
+		}
+	}
+	END {
+		printf "{\"ok\":true,\"source\":\"nf_conntrack\",\"summary\":{\"total_flows\":%d,\"offloaded_flows\":%d,\"direct_flows\":%d,\"direct_offloaded\":%d,\"gateway_flows\":%d,\"gateway_offloaded\":%d},\"flows\":[", \
+			tot, tot_off, dir_tot, dir_off, gw_tot, gw_off
+		for (k = 1; k <= matched; k++) {
+			best_i = 0; best_b = -1
+			for (i = 1; i <= matched; i++) {
+				if (!used[i] && m_bytes[i] > best_b) {
+					best_b = m_bytes[i]
+					best_i = i
+				}
+			}
+			if (best_i == 0) break
+			used[best_i] = 1
+			if (k > 1) printf ","
+			printf "%s", m_json[best_i]
+		}
+		printf "]}\n"
+	}'
+}
+
 method_reload() {
 	local cli_bin out rc init_script
 
@@ -1213,6 +1541,13 @@ case "${1:-}" in
 		"lines": 150,
 		"source": "string"
 	},
+	"telemetry": {},
+	"flows": {
+		"src_ip": "string",
+		"bucket": "string",
+		"offload": "string",
+		"limit": 80
+	},
 	"reload": {}
 }
 EOF
@@ -1239,6 +1574,12 @@ EOF
 				;;
 			logs)
 				method_logs
+				;;
+			telemetry)
+				method_telemetry
+				;;
+			flows)
+				method_flows
 				;;
 			reload)
 				method_reload

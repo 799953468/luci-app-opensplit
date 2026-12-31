@@ -12,24 +12,37 @@ export interface MountedApp {
   unmount: () => void;
 }
 
-const PROPERTY_STYLE_ID = "opensplit-tw-properties";
+const CSS_LINK_ID = "opensplit-ui-css";
 
-function registerTailwindPropertiesInDocument(cssUrl: string): void {
-  if (document.getElementById(PROPERTY_STYLE_ID)) return;
-  void fetch(cssUrl)
-    .then((res) => (res.ok ? res.text() : ""))
-    .then((cssText) => {
-      if (!cssText || document.getElementById(PROPERTY_STYLE_ID)) return;
-      const propMatches = cssText.match(
-        /@property\s+--[a-zA-Z0-9_-]+\s*\{[^}]*\}/g,
-      );
-      if (!propMatches || propMatches.length === 0) return;
-      const style = document.createElement("style");
-      style.id = PROPERTY_STYLE_ID;
-      style.textContent = propMatches.join("\n");
-      document.head.appendChild(style);
-    })
-    .catch(() => {});
+function ensureStylesheet(cssUrl: string, onReady: () => void): void {
+  const existing = document.getElementById(CSS_LINK_ID) as HTMLLinkElement | null;
+  if (existing) {
+    if (existing.dataset.loaded === "1") {
+      onReady();
+      return;
+    }
+    if (existing.getAttribute("href") === cssUrl) {
+      existing.addEventListener("load", onReady, { once: true });
+      existing.addEventListener("error", onReady, { once: true });
+      return;
+    }
+    existing.remove();
+  }
+
+  const link = document.createElement("link");
+  link.id = CSS_LINK_ID;
+  link.rel = "stylesheet";
+  link.href = cssUrl;
+  link.addEventListener(
+    "load",
+    () => {
+      link.dataset.loaded = "1";
+      onReady();
+    },
+    { once: true },
+  );
+  link.addEventListener("error", onReady, { once: true });
+  document.head.appendChild(link);
 }
 
 export function mount(
@@ -38,17 +51,16 @@ export function mount(
   options: MountOptions = {},
 ): MountedApp {
   hostEl.style.display = "block";
-  const shadow = hostEl.shadowRoot || hostEl.attachShadow({ mode: "open" });
+  hostEl.innerHTML = "";
 
-  while (shadow.firstChild) {
-    shadow.removeChild(shadow.firstChild);
-  }
-
+  // Mount in Light DOM inside `.opensplit-ui-scope` so React Aria's document-level
+  // pointer/focus/outside-click listeners work 100% natively with zero Shadow DOM retargeting!
   const appContainer = document.createElement("div");
-  appContainer.className = "opensplit-shadow-mount";
+  appContainer.className = "opensplit-ui-scope";
 
   const portalContainer = document.createElement("div");
-  portalContainer.className = "opensplit-portal-mount";
+  portalContainer.className = "opensplit-ui-scope opensplit-portal-mount";
+  document.body.appendChild(portalContainer);
 
   let revealTimer: number | undefined;
   const reveal = () => {
@@ -61,18 +73,11 @@ export function mount(
 
   if (options.cssUrl) {
     appContainer.style.visibility = "hidden";
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = options.cssUrl;
-    link.addEventListener("load", reveal, { once: true });
-    link.addEventListener("error", reveal, { once: true });
     revealTimer = window.setTimeout(reveal, 1500);
-    shadow.appendChild(link);
-    registerTailwindPropertiesInDocument(options.cssUrl);
+    ensureStylesheet(options.cssUrl, reveal);
   }
 
-  shadow.appendChild(appContainer);
-  shadow.appendChild(portalContainer);
+  hostEl.appendChild(appContainer);
 
   const root: Root = createRoot(appContainer);
   root.render(
@@ -80,7 +85,7 @@ export function mount(
       <App
         bridge={bridge}
         initialPage={bridge.page}
-        shadowHost={hostEl}
+        shadowHost={appContainer}
         portalContainer={portalContainer}
       />
     </StrictMode>,
@@ -96,6 +101,7 @@ export function mount(
       window.clearTimeout(revealTimer);
     }
     root.unmount();
+    portalContainer.remove();
   };
 
   const observer = new MutationObserver(() => {
