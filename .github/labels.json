@@ -1,0 +1,152 @@
+[
+  {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something isn't working / 功能异常、规则失效或报错"
+  },
+  {
+    "name": "enhancement",
+    "color": "a2eeef",
+    "description": "New feature or request / 新功能或体验改进"
+  },
+  {
+    "name": "compat",
+    "color": "f9d0c4",
+    "description": "OpenWrt target, offload stack, or LuCI theme adaptation / 硬件平台、固件或主题适配"
+  },
+  {
+    "name": "documentation",
+    "color": "0075ca",
+    "description": "Improvements or additions to documentation / 文档完善"
+  },
+  {
+    "name": "question",
+    "color": "d876e3",
+    "description": "Usage question, topology design, or troubleshooting / 使用咨询或组网排查"
+  },
+  {
+    "name": "needs-triage",
+    "color": "ededed",
+    "description": "Awaiting maintainer review and triage / 待维护者分诊"
+  },
+  {
+    "name": "needs-more-info",
+    "color": "fbca04",
+    "description": "Missing nss-check, logs, or router environment info / 缺少诊断日志或环境信息"
+  },
+  {
+    "name": "stale",
+    "color": "cccccc",
+    "description": "No recent activity / 长期无响应"
+  },
+  {
+    "name": "pinned",
+    "color": "0e8a16",
+    "description": "Exempt from stale auto-close / 长期跟踪，免于自动关闭"
+  },
+  {
+    "name": "duplicate",
+    "color": "cfd3d7",
+    "description": "This issue or pull request already exists / 重复提交"
+  },
+  {
+    "name": "invalid",
+    "color": "e4e669",
+    "description": "This doesn't seem right / 无效反馈"
+  },
+  {
+    "name": "wontfix",
+    "color": "ffffff",
+    "description": "This will not be worked on / 暂不计划支持或修复"
+  },
+  {
+    "name": "help wanted",
+    "color": "008672",
+    "description": "Extra attention or community PR welcome / 欢迎社区贡献"
+  },
+  {
+    "name": "good first issue",
+    "color": "7057ff",
+    "description": "Good for newcomers / 适合新手参与"
+  },
+  {
+    "name": "area/nft-routing",
+    "color": "1d76db",
+    "description": "nftables sets/chains, fwmark, PBR policy routing & dual-stack / 规则与策略路由"
+  },
+  {
+    "name": "area/offload-nss",
+    "color": "0052cc",
+    "description": "Qualcomm PPE+NSS, NSS-ECM, fw4 HW offload & doctor / 硬件卸载与兼容检查"
+  },
+  {
+    "name": "area/watchdog",
+    "color": "2cbe4e",
+    "description": "Gateway probes, dual-stack failover, RTT telemetry & conntrack / 守护与故障切换"
+  },
+  {
+    "name": "area/geo-dns",
+    "color": "5319e7",
+    "description": "GeoIP/GeoSite rulesets, remote URLs & dnsmasq nftset / 规则集与 DNS 分流"
+  },
+  {
+    "name": "area/rpcd-uci",
+    "color": "d93f0b",
+    "description": "rpcd ubus API (logs/telemetry/flows), UCI config & CLI / 后端接口与配置"
+  },
+  {
+    "name": "area/luci-ui",
+    "color": "c2e0c6",
+    "description": "LuCI frontend (Vite/React/HeroUI), i18n & themes / LuCI 前端界面与交互"
+  },
+  {
+    "name": "area/ci-build",
+    "color": "bfd4f2",
+    "description": "OpenWrt SDK ipk/apk build, GitHub Actions, bots & scripts / 构建与工作流"
+  },
+  {
+    "name": "platform/ppe-nss",
+    "color": "ff7a00",
+    "description": "Qualcomm IPQ PPE+NSS (fw4 HW flow offload & Wi-Fi NSS) / 高通 PPE+NSS 平台"
+  },
+  {
+    "name": "platform/nss-ecm",
+    "color": "fb8500",
+    "description": "Qualcomm legacy NSS-ECM (qca-nss-ecm classifier) / 高通传统 NSS-ECM 平台"
+  },
+  {
+    "name": "platform/mtk-hwnat",
+    "color": "16a34a",
+    "description": "MediaTek HWNAT / WED / Filogic hardware offload / 联发科硬件卸载平台"
+  },
+  {
+    "name": "platform/generic",
+    "color": "8b5cf6",
+    "description": "x86_64, ARM, Rockchip, or software flowtable / 通用或软路由平台"
+  },
+  {
+    "name": "size/XS",
+    "color": "3cbf00",
+    "description": "Pull request with fewer than 20 changed lines"
+  },
+  {
+    "name": "size/S",
+    "color": "5d9801",
+    "description": "Pull request with 20-99 changed lines"
+  },
+  {
+    "name": "size/M",
+    "color": "7f7203",
+    "description": "Pull request with 100-399 changed lines"
+  },
+  {
+    "name": "size/L",
+    "color": "a14c05",
+    "description": "Pull request with 400-999 changed lines"
+  },
+  {
+    "name": "size/XL",
+    "color": "c32607",
+    "description": "Pull request with 1000+ changed lines"
+  }
+]

@@ -1,0 +1,27 @@
+name: "使用咨询 / Question"
+description: "单臂/独立网口组网、分流配置、硬件卸载排查或使用疑问 / Ask a topology, configuration, or troubleshooting question"
+labels: ["question", "needs-triage"]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: "路由器与环境信息 / Environment"
+      placeholder: "OpenSplit 版本 / OpenWrt 版本 / 路由器硬件 / 旁路网关拓扑"
+    validations:
+      required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: "咨询内容 / Question"
+      description: "请清楚描述你的组网结构、疑问以及已经尝试过的步骤 / Describe your setup, question, and what you have already tried."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: faq_checked
+    attributes:
+      label: "确认项 / Checklist"
+      options:
+        - label: "已阅读 README 与 docs/NSS_GUIDE.md 安装与排查说明 / Read the README and docs/NSS_GUIDE.md"
+          required: true

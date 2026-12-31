@@ -37,12 +37,115 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  test:
-    name: Automated Tests
+  bot-tests:
+    name: Bot & Config Tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Syntax check & unit tests for automation scripts
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            .github/scripts/repo_bot.py \
+            .github/scripts/sync_labels.py \
+            .github/scripts/test_repo_bot.py
+          python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+
+      - name: Validate .github YAML & JSON files
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          labels = json.loads(Path(".github/labels.json").read_text(encoding="utf-8"))
+          assert isinstance(labels, list) and len(labels) > 0
+          print(f"JSON OK: .github/labels.json ({len(labels)} labels)")
+          PY
+
+          for f in .github/*.yml .github/ISSUE_TEMPLATE/*.yml .github/workflows/*.yml; do
+            [ -f "$f" ] || continue
+            ruby -ryaml -e 'YAML.load_file(ARGV[0])' "$f"
+            echo "YAML OK: $f"
+          done
+
+  test:
+    name: Automated Tests
+    runs-on: ubuntu-latest
+    outputs:
+      run_pkg_build: ${{ steps.changes.outputs.run_pkg_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect OpenWrt build scope
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "${REF_TYPE:-}" = "tag" ]; then
+            echo "run_pkg_build=true" >> "$GITHUB_OUTPUT"
+            echo "Release tag or manual dispatch: running full OpenWrt SDK package build."
+            exit 0
+          fi
+
+          CHANGED_FILES=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "${PR_BASE_SHA:-}" ]; then
+            CHANGED_FILES="$(git diff --name-only "${PR_BASE_SHA}...HEAD" || true)"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "${PUSH_BEFORE:-}" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            if git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              CHANGED_FILES="$(git diff --name-only "${PUSH_BEFORE}..HEAD" || true)"
+            fi
+          fi
+
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "run_pkg_build=true" >> "$GITHUB_OUTPUT"
+            echo "Unable to narrow diff scope; running full OpenWrt SDK package build."
+            exit 0
+          fi
+
+          RUN_PKG_BUILD="false"
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              *.md | LICENSE | .editorconfig | .gitignore | .gitattributes | docs/* \
+              | .github/ISSUE_TEMPLATE/* \
+              | .github/PULL_REQUEST_TEMPLATE.md \
+              | .github/CODEOWNERS \
+              | .github/labels.json \
+              | .github/release.yml \
+              | .github/dependabot.yml \
+              | .github/scripts/* \
+              | .github/workflows/issue-pr-bot.yml \
+              | .github/workflows/sync-labels.yml \
+              | .github/workflows/stale.yml)
+                ;;
+              *)
+                RUN_PKG_BUILD="true"
+                break
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          echo "run_pkg_build=${RUN_PKG_BUILD}" >> "$GITHUB_OUTPUT"
+          if [ "$RUN_PKG_BUILD" = "false" ]; then
+            echo "Only docs/bot/repo-meta files changed; skipping OpenWrt SDK package build."
+            echo "### OpenWrt SDK Build Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Only documentation or repository automation files changed; SDK package builds skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Package/code/UI changes detected; running full OpenWrt SDK package build."
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -67,7 +170,8 @@ jobs:
   build:
     name: Build ${{ matrix.format }} (OpenWrt ${{ matrix.series }})
     runs-on: ubuntu-latest
-    needs: test
+    needs: [bot-tests, test]
+    if: needs.test.outputs.run_pkg_build == 'true'
     strategy:
       fail-fast: false
       matrix:

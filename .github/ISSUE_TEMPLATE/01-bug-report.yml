@@ -1,0 +1,93 @@
+name: "Bug 反馈 / Bug Report"
+description: "报告分流异常、硬件卸载失效、故障切换问题或 LuCI 界面报错 / Report a routing, offload, failover, or LuCI UI bug"
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量填写完整路由器环境与 `opensplit nss-check` / `opensplit status` 诊断输出，以便快速定位问题。
+        Thanks for reporting! Complete router details and diagnostic outputs help us diagnose issues much faster.
+
+  - type: input
+    id: opensplit_version
+    attributes:
+      label: "OpenSplit 版本 / OpenSplit Version"
+      placeholder: "例如 / e.g. v1.0.0 或 commit SHA"
+    validations:
+      required: true
+
+  - type: input
+    id: openwrt_device
+    attributes:
+      label: "路由器型号与 OpenWrt 版本 / Router Model & OpenWrt Version"
+      placeholder: "例如 / e.g. Xiaomi AX9000 / OpenWrt SNAPSHOT (qualcommax/ipq807x, apk) 或 x86_64 / OpenWrt 24.10.8 (opkg)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: offload_platform
+    attributes:
+      label: "硬件加速与卸载平台 / Hardware Offload Platform"
+      options:
+        - "高通 PPE + NSS (qualcommax / fw4 HW offload + Wi-Fi NSS)"
+        - "高通传统 NSS-ECM (qca-nss-ecm)"
+        - "联发科 HWNAT / WED (mediatek / filogic)"
+        - "通用软件流表 / x86_64 / ARM (Generic)"
+        - "不确定 / Unknown"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: affected_area
+    attributes:
+      label: "涉及功能模块 / Affected Feature Area"
+      options:
+        - "nftables 分流规则 / PBR 策略路由 / IPv6 双栈 (nft & Routing)"
+        - "高通 PPE+NSS / NSS-ECM / fw4 硬件卸载 (Offload & NSS)"
+        - "健康探测 / 故障切换 / RTT 遥测 / conntrack (Watchdog & Failover)"
+        - "GeoIP / GeoSite 规则集 / 远程规则 URL / dnsmasq nftset (Geo & DNS)"
+        - "rpcd 接口 / UCI 配置 / CLI 命令 (rpcd & UCI)"
+        - "LuCI 网页界面 / 弹窗交互 / 主题兼容 (LuCI UI)"
+        - "安装脚本 / SDK 打包 (.ipk / .apk) / CI (Build & Install)"
+    validations:
+      required: true
+
+  - type: input
+    id: topology_theme
+    attributes:
+      label: "旁路网关拓扑与 LuCI 主题（可选）/ Gateway Topology & LuCI Theme (Optional)"
+      placeholder: "例如 / e.g. 独立网口 lan4 (dedicated) 或 单臂 br-lan (single-arm) · LuCI Bootstrap / Argon"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "问题描述与复现步骤 / Description & Steps to Reproduce"
+      description: "请说明预期行为、实际现象以及稳定复现的步骤 / Describe expected vs actual behavior and steps to reproduce."
+      placeholder: |
+        1. ...
+        2. ...
+        实际现象 / Actual:
+        预期行为 / Expected:
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "诊断输出与日志 / Diagnostics & Logs"
+      description: "建议粘贴 `opensplit nss-check`、`opensplit status`、`logread -e opensplit` 或浏览器开发者工具 Console 报错（注意脱敏公网 IP 与私有域名）。"
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "提交前确认 / Pre-submission Checklist"
+      options:
+        - label: "已运行 `opensplit nss-check` 检查硬件卸载与依赖（如 `dnsmasq-full`、`conntrack`） / Ran `opensplit nss-check` to verify dependencies and offload state"
+          required: true
+        - label: "已搜索现有 Issues，确认不是重复问题 / Searched existing issues and confirmed this is not a duplicate"
+          required: true

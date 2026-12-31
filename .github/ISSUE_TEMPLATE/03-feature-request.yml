@@ -1,0 +1,42 @@
+name: "功能建议 / Feature Request"
+description: "提出新功能、分流策略或 LuCI 交互改进建议 / Suggest a new feature, routing policy, or UI improvement"
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: dropdown
+    id: affected_area
+    attributes:
+      label: "所属功能模块 / Related Area"
+      options:
+        - "nftables 分流规则 / PBR 策略路由 / IPv6 双栈 (nft & Routing)"
+        - "高通 PPE+NSS / NSS-ECM / fw4 硬件卸载 (Offload & NSS)"
+        - "健康探测 / 故障切换 / RTT 遥测 / conntrack (Watchdog & Failover)"
+        - "GeoIP / GeoSite 规则集 / 远程规则 URL / dnsmasq nftset (Geo & DNS)"
+        - "rpcd 接口 / UCI 配置 / CLI 命令 (rpcd & UCI)"
+        - "LuCI 网页界面 / 弹窗交互 / 主题兼容 (LuCI UI)"
+        - "安装脚本 / SDK 打包 (.ipk / .apk) / CI (Build & Install)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "使用场景与痛点 / Use Case & Problem"
+      description: "你想解决什么分流、运维或交互痛点？/ What networking or UX problem would this solve?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "期望方案 / Proposed Solution"
+      description: "描述你期望的配置项、行为或界面设计 / Describe the behavior, UCI schema, or UI design you envision."
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: "补充信息 / Additional Context"
+      description: "涉及的拓扑结构、路由器平台或参考项目（可选）/ Relevant topology, hardware platform, or references (optional)."
+    validations:
+      required: false

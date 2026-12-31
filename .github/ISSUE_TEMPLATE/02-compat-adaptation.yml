@@ -1,0 +1,52 @@
+name: "平台、固件与主题适配 / Platform, Firmware & Theme Adaptation"
+description: "请求适配新路由器硬件平台、OpenWrt/ImmortalWrt 发行版或 LuCI 第三方主题 / Request compatibility for hardware offload stacks, OpenWrt forks, or LuCI themes"
+labels: ["compat", "needs-triage"]
+body:
+  - type: dropdown
+    id: target_type
+    attributes:
+      label: "适配类型 / Adaptation Type"
+      options:
+        - "高通 PPE + NSS / NSS-ECM 平台适配 (Qualcomm Offload)"
+        - "联发科 HWNAT / WED / 其他硬件加速适配 (MTK / Other Offload)"
+        - "OpenWrt 新版本 / SNAPSHOT / ImmortalWrt 适配 (Firmware & Kernel)"
+        - "LuCI 第三方主题样式或交互适配 (Argon / Kucat / Material 等)"
+        - "其他 / Other"
+    validations:
+      required: true
+
+  - type: input
+    id: router_target
+    attributes:
+      label: "路由器硬件与 OpenWrt Target / Router Hardware & Target"
+      placeholder: "例如 / e.g. GL-MT6000 (mediatek/filogic) 或 Redmi AX6 (qualcommax/ipq807x)"
+    validations:
+      required: true
+
+  - type: input
+    id: firmware_info
+    attributes:
+      label: "固件版本、内核与包管理器 / Firmware, Kernel & Package Manager"
+      placeholder: "例如 / e.g. OpenWrt 25.12.7 / Linux 6.12 / fw4 / apk"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment_dump
+    attributes:
+      label: "关键环境信息 / Environment Details"
+      description: "请列出相关组件信息（如卸载驱动模块、`dnsmasq` 版本、LuCI 主题及版本等）/ List offload modules, dnsmasq version, LuCI theme version, etc."
+      placeholder: |
+        - Offload stack / kernel modules:
+        - LuCI theme & version (if UI related):
+        - Package manager: apk / opkg
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: "现状、期望行为与诊断输出 / Current Behavior, Expected Behavior & Diagnostics"
+      description: "请贴出 `opensplit nss-check`、`nft list table inet fw4`（相关片段）或主题截图等诊断信息。"
+    validations:
+      required: true

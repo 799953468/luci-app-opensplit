@@ -1,0 +1,33 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: "⚡ 硬件卸载与平台适配 / Offload & Platform Compatibility"
+      labels:
+        - compat
+        - area/offload-nss
+        - platform/ppe-nss
+        - platform/nss-ecm
+        - platform/mtk-hwnat
+        - platform/generic
+    - title: "✨ 新功能与体验增强 / Features & Enhancements"
+      labels:
+        - enhancement
+    - title: "🎨 LuCI 界面改进 / LuCI Frontend"
+      labels:
+        - area/luci-ui
+    - title: "🐛 问题修复 / Bug Fixes"
+      labels:
+        - bug
+    - title: "📚 文档 / Documentation"
+      labels:
+        - documentation
+    - title: "🔧 构建与工程维护 / Build & Maintenance"
+      labels:
+        - area/ci-build
+    - title: "🧩 其他变更 / Other Changes"
+      labels:
+        - "*"

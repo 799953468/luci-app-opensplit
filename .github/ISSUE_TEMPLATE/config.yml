@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 文档与常见问题排查 / README & Troubleshooting
+    url: https://github.com/799953468/luci-app-opensplit#readme
+    about: 提交问题前请先查阅 README 安装说明与排障指南 / Check the README setup and troubleshooting guide first
+  - name: 高通 PPE+NSS / NSS-ECM 硬件卸载指南 / NSS Offload Guide
+    url: https://github.com/799953468/luci-app-opensplit/blob/main/docs/NSS_GUIDE.md
+    about: 硬件卸载、流表冲突与 conntrack 排查参考 / Hardware flow offload and conntrack troubleshooting guide
+  - name: 下载最新版本 / Releases (.ipk & .apk)
+    url: https://github.com/799953468/luci-app-opensplit/releases
+    about: 请确认问题在最新版本中仍可复现 / Verify whether the issue still reproduces on the latest release
