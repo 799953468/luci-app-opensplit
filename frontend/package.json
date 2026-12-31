@@ -1,0 +1,34 @@
+{
+  "name": "opensplit-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build --mode luci",
+    "build:standalone": "tsc --noEmit && vite build --mode standalone",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
+    "@internationalized/date": "^3.12.4",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.4",
+    "react-aria": "^3.54.0",
+    "react-aria-components": "^1.23.0",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.0.18"
+  }
+}

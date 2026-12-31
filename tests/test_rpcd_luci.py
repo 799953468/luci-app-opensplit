@@ -32,7 +32,7 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
             rc, out, err = self._call_rpcd(sb, "list")
             self.assertEqual(rc, 0, f"rpcd list failed:\n{out}\n{err}")
             data = json.loads(out)
-            expected_methods = {"status", "nss_check", "update_geo", "test_route", "resolve_gateway_v6", "list_neighbors", "reload"}
+            expected_methods = {"status", "nss_check", "update_geo", "test_route", "resolve_gateway_v6", "list_neighbors", "logs", "reload"}
             self.assertEqual(set(data.keys()), expected_methods)
 
     def test_rpcd_status_and_nss_check(self) -> None:
@@ -164,6 +164,42 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
                     self.assertFalse(resp.get("ok"))
                     self.assertIn("error", resp)
 
+    def test_rpcd_logs_and_injection_rejection(self) -> None:
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            # Populate a sample geo_update.log in state dir
+            (sb.state_dir / "geo_update.log").write_text(
+                "Updating geoip_cn...\nGeoIP/GeoSite lists updated successfully\n",
+                encoding="utf-8",
+            )
+            rc, out, err = self._call_rpcd(sb, "call", "logs", {"lines": 50, "source": "all"})
+            self.assertEqual(rc, 0, f"rpcd logs failed:\n{out}\n{err}")
+            res = json.loads(out)
+            self.assertTrue(res.get("ok"), f"Expected ok=true from logs: {res}")
+            self.assertIsInstance(res.get("lines"), list)
+            self.assertIn("geo_update", res)
+            self.assertTrue(
+                any("Updating geoip_cn" in line for line in res["lines"]),
+                f"Expected geo_update.log content in logs output: {res}",
+            )
+
+            # Injection / out-of-range payloads MUST be rejected cleanly
+            marker_file = sb.root / "pwned_logs_marker"
+            marker_posix = to_posix_path(marker_file)
+            bad_payloads = [
+                {"lines": f"10; touch {marker_posix}"},
+                {"lines": 0},
+                {"lines": 9999},
+                {"source": f"all; touch {marker_posix}"},
+                {"source": "invalid"},
+            ]
+            for payload in bad_payloads:
+                with self.subTest(payload=payload):
+                    rc, out, err = self._call_rpcd(sb, "call", "logs", payload)
+                    self.assertFalse(marker_file.exists(), f"COMMAND INJECTION EXECUTED for {payload}!")
+                    resp = json.loads(out)
+                    self.assertFalse(resp.get("ok"))
+                    self.assertIn("error", resp)
+
     def test_rpcd_reload_and_update_geo(self) -> None:
         with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
             rc, out, err = self._call_rpcd(sb, "call", "reload", {})
@@ -206,7 +242,7 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
         entry = acl["luci-app-opensplit"]
         read_ubus = set(entry.get("read", {}).get("ubus", {}).get("opensplit", []))
         write_ubus = set(entry.get("write", {}).get("ubus", {}).get("opensplit", []))
-        self.assertEqual(read_ubus, {"status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors"})
+        self.assertEqual(read_ubus, {"status", "nss_check", "test_route", "resolve_gateway_v6", "list_neighbors", "logs"})
         self.assertEqual(write_ubus, {"update_geo", "reload"})
         self.assertIn("opensplit", entry.get("read", {}).get("uci", []))
         self.assertIn("opensplit", entry.get("write", {}).get("uci", []))

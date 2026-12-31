@@ -1,0 +1,197 @@
+@layer theme, base, components, utilities;
+
+@import "tailwindcss";
+
+/* HeroUI v3 core base (overlay stacking & motion) */
+@import "@heroui/styles/base" layer(base);
+
+/* HeroUI v3 selective component styles (shared primitives first, exact components used) */
+@import "@heroui/styles/components/close-button.css" layer(components);
+@import "@heroui/styles/components/description.css" layer(components);
+@import "@heroui/styles/components/field-error.css" layer(components);
+@import "@heroui/styles/components/label.css" layer(components);
+
+@import "@heroui/styles/components/disclosure.css" layer(components);
+@import "@heroui/styles/components/tabs.css" layer(components);
+@import "@heroui/styles/components/button.css" layer(components);
+@import "@heroui/styles/components/list-box-item.css" layer(components);
+@import "@heroui/styles/components/list-box-section.css" layer(components);
+@import "@heroui/styles/components/list-box.css" layer(components);
+@import "@heroui/styles/components/switch.css" layer(components);
+@import "@heroui/styles/components/chip.css" layer(components);
+@import "@heroui/styles/components/table.css" layer(components);
+@import "@heroui/styles/components/alert.css" layer(components);
+@import "@heroui/styles/components/spinner.css" layer(components);
+@import "@heroui/styles/components/toast.css" layer(components);
+@import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/textfield.css" layer(components);
+@import "@heroui/styles/components/card.css" layer(components);
+@import "@heroui/styles/components/separator.css" layer(components);
+@import "@heroui/styles/components/surface.css" layer(components);
+@import "@heroui/styles/components/alert-dialog.css" layer(components);
+@import "@heroui/styles/components/modal.css" layer(components);
+@import "@heroui/styles/components/popover.css" layer(components);
+@import "@heroui/styles/components/select.css" layer(components);
+@import "@heroui/styles/components/scroll-shadow.css" layer(components);
+
+/* HeroUI default theme tokens, utilities, and custom dark/motion variants */
+@import "@heroui/styles/themes/default" layer(theme);
+@import "@heroui/styles/utilities";
+@import "@heroui/styles/variants";
+
+@layer base {
+  :root,
+  :host {
+    --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --radius: 0.5rem;
+    --field-radius: 0.5rem;
+    --field-border-width: 1px;
+    --z-index-overlay: 100000;
+    --z-index-toast: 100001;
+    color-scheme: light dark;
+  }
+
+  /* OpenSplit Light Theme — Crisp Network Instrument Workbench */
+  :root,
+  :host,
+  .light,
+  [data-theme="light"],
+  :host(.light),
+  :host([data-theme="light"]) {
+    color-scheme: light;
+    --background: #f4f6f9;
+    --foreground: #111927;
+    --surface: #ffffff;
+    --surface-foreground: #111927;
+    --surface-secondary: #eef2f6;
+    --surface-secondary-foreground: #111927;
+    --surface-tertiary: #e4eaf1;
+    --surface-tertiary-foreground: #111927;
+    --overlay: #ffffff;
+    --overlay-foreground: #111927;
+    --muted: #526174;
+    --default: #e8edf3;
+    --default-foreground: #162231;
+    --border: #d5dde7;
+    --separator: #e1e7ef;
+    --field-background: #ffffff;
+    --field-foreground: #111927;
+    --field-border: #c5d0dd;
+    --field-placeholder: #68778a;
+    --accent: #0b63d6;
+    --accent-foreground: #ffffff;
+    --success: #0d8a55;
+    --success-foreground: #ffffff;
+    --warning: #b45309;
+    --warning-foreground: #ffffff;
+    --danger: #c81e1e;
+    --danger-foreground: #ffffff;
+    --segment: #ffffff;
+    --segment-foreground: #111927;
+    --surface-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --field-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+    --os-code-bg: #eef2f6;
+    --os-code-border: #d5dde7;
+    --os-direct-bar: #0d8a55;
+    --os-gateway-bar: #0b63d6;
+  }
+
+  /* OpenSplit Dark Theme — Network Telemetry Console */
+  .dark,
+  [data-theme="dark"],
+  :host(.dark),
+  :host([data-theme="dark"]) {
+    color-scheme: dark;
+    --background: #0d1117;
+    --foreground: #e6edf3;
+    --surface: #151b23;
+    --surface-foreground: #e6edf3;
+    --surface-secondary: #1c2430;
+    --surface-secondary-foreground: #e6edf3;
+    --surface-tertiary: #232d3b;
+    --surface-tertiary-foreground: #e6edf3;
+    --overlay: #18202a;
+    --overlay-foreground: #e6edf3;
+    --muted: #8b9bb0;
+    --default: #222c38;
+    --default-foreground: #e6edf3;
+    --border: #2b3645;
+    --separator: #242e3b;
+    --field-background: #0f141c;
+    --field-foreground: #e6edf3;
+    --field-border: #334154;
+    --field-placeholder: #7a8ba0;
+    --accent: #4da3ff;
+    --accent-foreground: #071321;
+    --success: #34d399;
+    --success-foreground: #052016;
+    --warning: #fbbf24;
+    --warning-foreground: #1f1402;
+    --danger: #f87171;
+    --danger-foreground: #220606;
+    --segment: #253040;
+    --segment-foreground: #f0f6fc;
+    --surface-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --field-shadow: none;
+    --os-code-bg: #1c2430;
+    --os-code-border: #2f3b4c;
+    --os-direct-bar: #34d399;
+    --os-gateway-bar: #4da3ff;
+  }
+
+  body.opensplit-standalone {
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.opensplit-shell {
+  font-family: var(--font-sans);
+  color: var(--foreground);
+  background-color: var(--background);
+  line-height: 1.5;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+
+.os-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.os-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.os-code-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  padding: 0.125rem 0.45rem;
+  border-radius: 0.375rem;
+  background-color: var(--os-code-bg);
+  border: 1px solid var(--os-code-border);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (forced-colors: active) {
+  .os-code-pill {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-transition-bar {
+    transition: none !important;
+  }
+}

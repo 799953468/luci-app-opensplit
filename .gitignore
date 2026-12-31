@@ -13,6 +13,10 @@ __pycache__/
 /sdk/
 /dist/
 
+# Frontend dependencies & standalone dist
+frontend/node_modules/
+frontend/dist/
+
 # Editor / OS junk
 .DS_Store
 Thumbs.db

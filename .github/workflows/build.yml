@@ -44,6 +44,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install, test, and build frontend UI
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Verify committed LuCI frontend bundle is up to date
+        run: git diff --exit-code -- luci-app-opensplit/htdocs/luci-static/resources/opensplit/
+
       - name: Run static checks and test suite
         run: python3 tests/run_all.py
 

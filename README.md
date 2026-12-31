@@ -31,7 +31,7 @@
 - **双栈网关健康检查与无感容灾**：独立监控旁路网关 IPv4 / IPv6 健康状态（支持 `ICMP` / `TCP` / `DNS` / `HTTP` 探针与滞后防抖阈值），故障时毫秒级原子切回主路由 WAN 直连（或备用旁路网关），**无需重载上万条 GeoIP 集合，也不丢失 `dnsmasq` 已缓存的 GeoSite 动态 IP**。
 - **完整双栈 IPv4 + IPv6 原生支持**：通过 `netifd` hotplug 自动同步 LAN 动态 IPv6 PD 前缀至 `@local_v6`；支持旁路网关 `ipv6='auto'` 自动发现（优先 `fe80::` 链路本地地址 > ULA > GUA），免疫运营商重拨导致的 PD 变化。
 - **高通 PPE+NSS / NSS-ECM 与 Wi-Fi NSS 原生友好**：独立 `table inet opensplit`，绝不触碰 `table inet fw4` 与 `flowtable ft`，内置 `check-nss` 一键硬件加速体检与精准按 `fwmark` 清流。
-- **架构无关打包（`PKGARCH:=all`）**：纯 POSIX `ash` + LuCI JavaScript 实现，CI 自动构建 `.ipk` 与 `.apk` 通用包，适用于 **x86_64、aarch64（高通 IPQ / MTK Filogic / RK / 树莓派）、arm、mips** 等全部 OpenWrt 平台。
+- **架构无关打包（`PKGARCH:=all`）**：核心引擎纯 POSIX `ash`，管理界面采用 **Vite + React 19 + HeroUI v3 + Tailwind CSS v4**（Shadow DOM 隔离挂载，兼容 Bootstrap / Argon / Material 深浅色主题），CI 自动构建 `.ipk` 与 `.apk` 通用包，适用于 **x86_64、aarch64（高通 IPQ / MTK Filogic / RK / 树莓派）、arm、mips** 等全部 OpenWrt 平台。
 
 ---
 
@@ -144,7 +144,7 @@ sh scripts/uninstall.sh
 
 | 页面 | 功能说明 |
 |---|---|
-| **概览（Overview）** | 运行状态、双栈网关健康度与探测延迟、高通 NSS / PPE 硬件加速体检卡片、一键更新 Geo 数据库、在线分流模拟测试 |
+| **概览（Overview）** | 运行状态、双栈流量占比条与 IPv6 PD 前缀、双栈网关健康度与探测延迟、高通 NSS / PPE 硬件加速体检卡片、一键更新 Geo 数据库（含后台进度追踪）、实时日志查看器、在线分流模拟测试 |
 | **常规设置（General）** | 总开关、LAN / WAN / WAN6 接口、默认策略、DNS 网关分流开关与直连 WAN DNS、Geo 镜像源与定时自动更新、`nss_mode`、故障清流策略 |
 | **旁路网关（Gateways）** | 多网关管理、双栈地址、网关 DNS 服务器与接口配置（支持 `ipv6='auto'` 自动发现与一键查找填充）、健康探测协议与故障切换阈值 |
 | **分流规则（Split Rules）** | 按优先级编排 GeoIP、GeoSite、自定义域名 / CIDR / 端口 / 协议 / 来源设备规则 |
@@ -282,7 +282,21 @@ OpenWrt 默认预装的精简版 `dnsmasq` 不支持 `nftset`，需替换为 `dn
 
 ---
 
-## 本地自动化测试
+## 本地开发与自动化测试
+
+### 前端界面开发与构建（`frontend/`）
+
+前端源码位于 `frontend/`（Vite + React + TypeScript + HeroUI v3 + Tailwind CSS v4），自带完整交互式模拟数据源，无需实体路由器即可本地预览：
+
+```sh
+cd frontend
+npm ci
+npm run dev              # 本地预览（默认 http://localhost:5173）
+npm test                 # 运行校验与格式化单元测试（Vitest）
+npm run build            # 类型检查并构建 LuCI 生产产物至 luci-app-opensplit/htdocs/
+```
+
+### 后端与打包测试
 
 无需实体路由器，在 Linux / macOS / Windows（Git Bash + Python 3.12 + Node.js）开发机上即可运行完整单元与集成测试：
 

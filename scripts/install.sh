@@ -199,8 +199,19 @@ check_dependencies() {
 	fi
 
 	if ! command -v conntrack >/dev/null 2>&1; then
-		log_warn "conntrack CLI not found (strongly recommended for instant PPE+NSS / NSS-ECM failover cleanup)."
-		log_warn "Install with: $(pkg_hint_cmd 'conntrack')"
+		log_info "conntrack CLI not found; attempting to install dependency 'conntrack'..."
+		if command -v apk >/dev/null 2>&1; then
+			apk add conntrack >/dev/null 2>&1 || true
+		elif command -v opkg >/dev/null 2>&1; then
+			opkg update >/dev/null 2>&1 || true
+			opkg install conntrack >/dev/null 2>&1 || true
+		fi
+		if command -v conntrack >/dev/null 2>&1; then
+			log_info "Installed dependency: conntrack"
+		else
+			log_warn "conntrack CLI not found (strongly recommended for instant PPE+NSS / NSS-ECM failover cleanup)."
+			log_warn "Install with: $(pkg_hint_cmd 'conntrack')"
+		fi
 	fi
 
 	if ! command -v curl >/dev/null 2>&1 && ! command -v uclient-fetch >/dev/null 2>&1; then
@@ -270,10 +281,14 @@ if [ "$do_luci" = "1" ]; then
 		install_file "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/view/opensplit/${view_file}" \
 			"${ROOT}/www/luci-static/resources/view/opensplit/${view_file}" 0644
 	done
-	if [ -f "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/opensplit/opensplit.css" ]; then
-		install_file "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/opensplit/opensplit.css" \
-			"${ROOT}/www/luci-static/resources/opensplit/opensplit.css" 0644
-	fi
+	for asset_file in bridge.js opensplit-ui.js opensplit-ui.css; do
+		if [ -f "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/opensplit/${asset_file}" ]; then
+			install_file "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/opensplit/${asset_file}" \
+				"${ROOT}/www/luci-static/resources/opensplit/${asset_file}" 0644
+		fi
+	done
+	# Clean up legacy stylesheet from pre-React installs
+	rm -f "${ROOT}/www/luci-static/resources/opensplit/opensplit.css"
 
 	lmo_prebuilt="${REPO_DIR}/luci-app-opensplit/po/zh_Hans/opensplit.zh-cn.lmo"
 	po_file="${REPO_DIR}/luci-app-opensplit/po/zh_Hans/opensplit.po"

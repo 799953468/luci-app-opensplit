@@ -168,8 +168,10 @@ json_get_field() {
 							exit 0
 						} else {
 							val = ""
-							while (i <= n && substr(s, i, 1) !~ /[,}\]]/) {
-								val = val substr(s, i, 1)
+							while (i <= n) {
+								ch = substr(s, i, 1)
+								if (ch == "," || ch == "}" || ch == "]") break
+								val = val ch
 								i++
 							}
 							gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", val)
@@ -621,8 +623,27 @@ is_geo_lock_active() {
 	return 1
 }
 
+write_geo_update_status() {
+	local running_val="${1:-false}"
+	local ok_val="${2:-true}"
+	local started_val="${3:-0}"
+	local finished_val="${4:-0}"
+	local msg_val="${5:-}"
+	local status_file="${OPENSPLIT_STATE_DIR}/geo_update_status.json"
+	local tmp_file="${status_file}.tmp.$$"
+
+	mkdir -p "${OPENSPLIT_STATE_DIR}" 2>/dev/null || true
+	printf '{"running":%s,"ok":%s,"started_at":%s,"finished_at":%s,"message":"%s"}\n' \
+		"${running_val}" \
+		"${ok_val}" \
+		"${started_val}" \
+		"${finished_val}" \
+		"$(json_escape "${msg_val}")" > "${tmp_file}" 2>/dev/null && \
+		mv "${tmp_file}" "${status_file}" 2>/dev/null || rm -f "${tmp_file}" 2>/dev/null || true
+}
+
 method_update_geo() {
-	local input_json force_val async_val cli_bin force_flag out rc msg
+	local input_json force_val async_val cli_bin force_flag out rc msg now_ts geo_log
 	input_json="$(cat 2>/dev/null || true)"
 	force_val="$(json_get_field "${input_json}" "force")"
 	async_val="$(json_get_field "${input_json}" "async")"
@@ -653,8 +674,11 @@ method_update_geo() {
 	fi
 
 	mkdir -p "${OPENSPLIT_STATE_DIR}" 2>/dev/null || true
+	now_ts="$(date +%s 2>/dev/null || echo 0)"
+	geo_log="${OPENSPLIT_STATE_DIR}/geo_update.log"
 
 	if [ "${async_val}" = "false" ] || [ "${async_val}" = "0" ]; then
+		write_geo_update_status "true" "true" "${now_ts}" "0" "Updating GeoIP/GeoSite lists..."
 		if [ -n "${force_flag}" ]; then
 			out="$("${cli_bin}" update-geo "${force_flag}" 2>&1)"
 			rc=$?
@@ -662,22 +686,36 @@ method_update_geo() {
 			out="$("${cli_bin}" update-geo 2>&1)"
 			rc=$?
 		fi
+		printf '%s\n' "${out}" > "${geo_log}" 2>/dev/null || true
 		if [ "${rc}" -eq 0 ]; then
 			msg="${out:-GeoIP/GeoSite lists updated successfully}"
+			write_geo_update_status "false" "true" "${now_ts}" "$(date +%s 2>/dev/null || echo 0)" "${msg}"
 			printf '{"ok":true,"running":false,"message":"%s"}\n' "$(json_escape "${msg}")"
 		else
 			msg="${out:-GeoIP/GeoSite update failed}"
+			write_geo_update_status "false" "false" "${now_ts}" "$(date +%s 2>/dev/null || echo 0)" "${msg}"
 			printf '{"ok":false,"running":false,"message":"%s"}\n' "$(json_escape "${msg}")"
 		fi
 		return 0
 	fi
 
 	# Async background launch: redirect all stdio so rpcd does not block waiting for pipe EOF
-	if [ -n "${force_flag}" ]; then
-		("${cli_bin}" update-geo "${force_flag}" </dev/null >"${OPENSPLIT_STATE_DIR}/geo_update.log" 2>&1) &
-	else
-		("${cli_bin}" update-geo </dev/null >"${OPENSPLIT_STATE_DIR}/geo_update.log" 2>&1) &
-	fi
+	write_geo_update_status "true" "true" "${now_ts}" "0" "GeoIP/GeoSite update started in background"
+	(
+		if [ -n "${force_flag}" ]; then
+			"${cli_bin}" update-geo "${force_flag}" </dev/null >"${geo_log}" 2>&1
+		else
+			"${cli_bin}" update-geo </dev/null >"${geo_log}" 2>&1
+		fi
+		sub_rc=$?
+		sub_fin="$(date +%s 2>/dev/null || echo 0)"
+		sub_msg="$(tail -n 3 "${geo_log}" 2>/dev/null | tr '\n' ' ' | awk '{ gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
+		if [ "${sub_rc}" -eq 0 ]; then
+			write_geo_update_status "false" "true" "${now_ts}" "${sub_fin}" "${sub_msg:-GeoIP/GeoSite lists updated successfully}"
+		else
+			write_geo_update_status "false" "false" "${now_ts}" "${sub_fin}" "${sub_msg:-GeoIP/GeoSite update failed}"
+		fi
+	) </dev/null >/dev/null 2>&1 &
 
 	printf '{"ok":true,"running":true,"message":"GeoIP/GeoSite update started in background"}\n'
 }
@@ -1002,6 +1040,118 @@ method_list_neighbors() {
 	}'
 }
 
+lines_to_json_array() {
+	awk '
+	BEGIN { printf "[" }
+	{
+		s = $0
+		gsub(/\\/, "\\\\", s)
+		gsub(/"/, "\\\"", s)
+		gsub(/\r/, "", s)
+		gsub(/\t/, "    ", s)
+		if (NR > 1) printf ","
+		printf "\"%s\"", s
+	}
+	END { printf "]" }
+	'
+}
+
+method_logs() {
+	local input_json lines_val source_val max_lines
+	local geo_log status_file raw_status
+	local gu_running gu_ok gu_started gu_finished gu_msg
+	local lines_json tail_json
+	input_json="$(cat 2>/dev/null || true)"
+	lines_val="$(json_get_field "${input_json}" 'lines')"
+	source_val="$(json_get_field "${input_json}" 'source')"
+
+	if [ -z "${lines_val}" ]; then
+		max_lines="150"
+	else
+		if ! awk 'BEGIN { v = ARGV[1]; if (v !~ /^[0-9]+$/) exit 1; n = v + 0; if (n < 1 || n > 500) exit 1; exit 0 }' "${lines_val}"; then
+			printf '{"ok":false,"error":"Invalid lines: must be an integer between 1 and 500"}\n'
+			return 0
+		fi
+		max_lines="${lines_val}"
+	fi
+
+	if [ -z "${source_val}" ]; then
+		source_val="all"
+	fi
+	case "${source_val}" in
+		all|syslog|geo)
+			;;
+		*)
+			printf '{"ok":false,"error":"Invalid source: must be all, syslog, or geo"}\n'
+			return 0
+			;;
+	esac
+
+	geo_log="${OPENSPLIT_STATE_DIR}/geo_update.log"
+	status_file="${OPENSPLIT_STATE_DIR}/geo_update_status.json"
+
+	lines_json="$({
+		if [ "${source_val}" = "all" ] || [ "${source_val}" = "syslog" ]; then
+			if command -v logread >/dev/null 2>&1; then
+				logread -e opensplit 2>/dev/null | tail -n "${max_lines}" || true
+			elif [ -r "${SYS_ROOT}/var/log/opensplit.log" ]; then
+				tail -n "${max_lines}" "${SYS_ROOT}/var/log/opensplit.log" 2>/dev/null || true
+			fi
+		fi
+		if [ "${source_val}" = "geo" ]; then
+			if [ -r "${geo_log}" ]; then
+				tail -n "${max_lines}" "${geo_log}" 2>/dev/null || true
+			fi
+		elif [ "${source_val}" = "all" ]; then
+			if [ -r "${geo_log}" ]; then
+				tail -n 30 "${geo_log}" 2>/dev/null | awk '{ print "[geo-update] " $0 }' || true
+			fi
+		fi
+	} | tail -n "${max_lines}" | lines_to_json_array)"
+
+	gu_running="false"
+	gu_ok="true"
+	gu_started="0"
+	gu_finished="0"
+	gu_msg=""
+
+	if [ -r "${status_file}" ]; then
+		raw_status="$(cat "${status_file}" 2>/dev/null || true)"
+		if is_json_object "${raw_status}"; then
+			gu_running="$(json_get_field "${raw_status}" "running")"
+			gu_ok="$(json_get_field "${raw_status}" "ok")"
+			gu_started="$(json_get_field "${raw_status}" "started_at")"
+			gu_finished="$(json_get_field "${raw_status}" "finished_at")"
+			gu_msg="$(json_get_field "${raw_status}" "message")"
+		fi
+	fi
+
+	case "${gu_running}" in true|false) ;; *) gu_running="false" ;; esac
+	case "${gu_ok}" in true|false) ;; *) gu_ok="true" ;; esac
+	case "${gu_started}" in ''|*[!0-9]*) gu_started="0" ;; esac
+	case "${gu_finished}" in ''|*[!0-9]*) gu_finished="0" ;; esac
+
+	if is_geo_lock_active; then
+		gu_running="true"
+	fi
+
+	if [ -r "${geo_log}" ]; then
+		tail_json="$(tail -n 15 "${geo_log}" 2>/dev/null | lines_to_json_array)"
+	else
+		tail_json="[]"
+	fi
+
+	printf '{"ok":true,"source":"%s","lines":%s,"geo_update":{"running":%s,"ok":%s,"started_at":%s,"finished_at":%s,"message":"%s","log_tail":%s}}\n' \
+		"$(json_escape "${source_val}")" \
+		"${lines_json:-[]}" \
+		"${gu_running}" \
+		"${gu_ok}" \
+		"${gu_started}" \
+		"${gu_finished}" \
+		"$(json_escape "${gu_msg}")" \
+		"${tail_json:-[]}"
+}
+
 method_reload() {
 	local cli_bin out rc init_script
 
@@ -1059,6 +1209,10 @@ case "${1:-}" in
 		"mac": "string"
 	},
 	"list_neighbors": {},
+	"logs": {
+		"lines": 150,
+		"source": "string"
+	},
 	"reload": {}
 }
 EOF
@@ -1082,6 +1236,9 @@ EOF
 				;;
 			list_neighbors)
 				method_list_neighbors
+				;;
+			logs)
+				method_logs
 				;;
 			reload)
 				method_reload

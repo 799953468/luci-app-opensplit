@@ -144,7 +144,9 @@ for view_file in overview.js general.js gateways.js rules.js devices.js; do
 	rm -f "${ROOT}/www/luci-static/resources/view/opensplit/${view_file}"
 done
 rmdir "${ROOT}/www/luci-static/resources/view/opensplit" 2>/dev/null || true
-rm -f "${ROOT}/www/luci-static/resources/opensplit/opensplit.css"
+for asset_file in bridge.js opensplit-ui.js opensplit-ui.css opensplit.css; do
+	rm -f "${ROOT}/www/luci-static/resources/opensplit/${asset_file}"
+done
 rmdir "${ROOT}/www/luci-static/resources/opensplit" 2>/dev/null || true
 rm -f "${ROOT}/usr/lib/lua/luci/i18n/opensplit.zh-cn.lmo"
 
