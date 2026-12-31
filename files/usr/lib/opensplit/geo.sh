@@ -790,10 +790,18 @@ _geo_count_lines() {
 }
 
 geo_check_dnsmasq_nftset() {
+	_cache_key="${MOCK_DNSMASQ_NO_NFTSET:-0}|${PATH}"
+	if [ "${_GEO_DNSMASQ_NFTSET_KEY:-}" = "$_cache_key" ]; then
+		[ "${_GEO_DNSMASQ_NFTSET_VAL:-0}" = "1" ]
+		return $?
+	fi
+	_GEO_DNSMASQ_NFTSET_KEY="$_cache_key"
+	_GEO_DNSMASQ_NFTSET_VAL=0
 	if ! command -v dnsmasq >/dev/null 2>&1; then
 		return 1
 	fi
 	if dnsmasq --version 2>/dev/null | grep -qi 'nftset'; then
+		_GEO_DNSMASQ_NFTSET_VAL=1
 		return 0
 	fi
 	return 1
@@ -862,14 +870,108 @@ geo_write_meta_json() {
 }
 
 # Print the "geo" JSON object matching docs/ARCHITECTURE.md §9
+# Reuses cached <geo_dir>/meta.json when all data files, mirror, and nftset status are unchanged
+# to avoid recounting 100k+ GeoSite lines on every watchdog / status cycle.
 geo_get_meta_json() {
 	_meta_file="${OPENSPLIT_GEO_DIR}/meta.json"
 	_ts=0
-	if [ -f "$_meta_file" ]; then
+
+	if [ -r "$_meta_file" ] && [ -s "$_meta_file" ]; then
+		_stale=0
+		_disk_keys=""
+		if [ -d "$OPENSPLIT_GEO_DIR" ]; then
+			for _f in "${OPENSPLIT_GEO_DIR}"/geoip_*.v4 "${OPENSPLIT_GEO_DIR}"/geoip_*.v6 "${OPENSPLIT_GEO_DIR}"/geosite_*.domains; do
+				[ -f "$_f" ] || continue
+				if [ "$_f" -nt "$_meta_file" ]; then
+					_stale=1
+					break
+				fi
+				_b="${_f##*/}"
+				case "$_b" in
+					geoip_*.v4)        _k="${_b%.v4}" ;;
+					geoip_*.v6)        _k="${_b%.v6}" ;;
+					geosite_*.domains) _k="${_b%.domains}" ;;
+					*) continue ;;
+				esac
+				case " $_disk_keys " in
+					*" $_k "*) ;;
+					*) _disk_keys="${_disk_keys}${_disk_keys:+ }${_k}" ;;
+				esac
+			done
+		fi
+
+		if [ "$_stale" = "0" ]; then
+			_want_mirror="$(geo_get_mirror)"
+			_want_nftset="false"
+			if geo_check_dnsmasq_nftset; then
+				_want_nftset="true"
+			fi
+			if awk -v want_m="$_want_mirror" -v want_n="$_want_nftset" -v want_keys="$_disk_keys" '
+				BEGIN {
+					n = split(want_keys, arr, " ")
+					want_cnt = 0
+					for (i = 1; i <= n; i++) {
+						if (arr[i] != "") {
+							wk[arr[i]] = 1
+							want_cnt++
+						}
+					}
+					in_sets = 0
+					got_cnt = 0
+					ok_m = 0
+					ok_n = 0
+					bad_k = 0
+				}
+				/"mirror"[ \t]*:/ {
+					s = $0
+					sub(/.*"mirror"[ \t]*:[ \t]*"/, "", s)
+					sub(/".*/, "", s)
+					if (s == want_m) ok_m = 1
+				}
+				/"dnsmasq_nftset_supported"[ \t]*:/ {
+					if (index($0, want_n) > 0) ok_n = 1
+				}
+				/"sets"[ \t]*:/ {
+					in_sets = 1
+					if (index($0, "{}") > 0) in_sets = 0
+					next
+				}
+				in_sets && /^[ \t]*\}/ {
+					in_sets = 0
+					next
+				}
+				in_sets && /"[a-zA-Z0-9_]+"[ \t]*:/ {
+					s = $0
+					sub(/^[ \t]*"/, "", s)
+					sub(/".*/, "", s)
+					if (s in wk) {
+						if (!(s in seen)) {
+							seen[s] = 1
+							got_cnt++
+						}
+					} else {
+						bad_k = 1
+					}
+				}
+				END {
+					if (ok_m && ok_n && !bad_k && got_cnt == want_cnt) exit 0
+					exit 1
+				}
+			' "$_meta_file" 2>/dev/null; then
+				cat "$_meta_file"
+				return 0
+			fi
+		fi
+
 		_ts="$(awk -F: '/"last_updated"/ { gsub(/[^0-9]/, "", $2); if ($2 != "") { print $2; exit } }' "$_meta_file" 2>/dev/null || true)"
 		[ -n "$_ts" ] || _ts=0
 	fi
-	_geo_build_meta_json "$_ts"
+
+	_built="$(_geo_build_meta_json "$_ts")"
+	if [ "${OPENSPLIT_DRY_RUN:-0}" != "1" ] && [ -d "$OPENSPLIT_GEO_DIR" ] && [ -w "$OPENSPLIT_GEO_DIR" ]; then
+		printf '%s\n' "$_built" | atomic_write_stdin "$_meta_file" 2>/dev/null || true
+	fi
+	printf '%s\n' "$_built"
 }
 
 # ------------------------------------------------------------------------------
@@ -971,17 +1073,18 @@ _geo_emit_nftset_lines() {
 	'
 }
 
-# Generate <dnsmasq_conf_dir>/90-opensplit-geosite.conf atomically and reload if changed.
-# Args: [reload_flag=1]
-geo_generate_dnsmasq_conf() {
-	_reload="${1:-1}"
+# Generate <dnsmasq_conf_dir>/90-opensplit-geosite.conf (nftset) atomically.
+# Sets _GEO_NFTSET_CHANGED=1 if file was created/modified/removed.
+_geo_generate_nftset_conf() {
 	_conf_dir="$(geo_detect_dnsmasq_dir)"
 	_conf_file="${_conf_dir}/90-opensplit-geosite.conf"
+	_GEO_NFTSET_CHANGED=0
 
 	if ! geo_check_dnsmasq_nftset; then
 		log_warn "dnsmasq does not support nftset (install dnsmasq-full); skipping ${_conf_file}"
 		if [ "${OPENSPLIT_DRY_RUN:-0}" != "1" ] && [ -f "$_conf_file" ]; then
 			rm -f "$_conf_file" 2>/dev/null || true
+			_GEO_NFTSET_CHANGED=1
 		fi
 		return 0
 	fi
@@ -1028,10 +1131,8 @@ geo_generate_dnsmasq_conf() {
 
 	if [ "$_changed" = "1" ]; then
 		mv -f "$_tmp_conf" "$_conf_file"
+		_GEO_NFTSET_CHANGED=1
 		log_info "Updated dnsmasq nftset config: ${_conf_file}"
-		if [ "$_reload" = "1" ]; then
-			_geo_reload_dnsmasq
-		fi
 	else
 		rm -f "$_tmp_conf" 2>/dev/null || true
 		log_debug "dnsmasq nftset config unchanged: ${_conf_file}"
@@ -1040,20 +1141,610 @@ geo_generate_dnsmasq_conf() {
 	return 0
 }
 
+# ------------------------------------------------------------------------------
+# DNS Gateway Split-Routing (`91-opensplit-dns.conf`)
+# ------------------------------------------------------------------------------
+
+_geo_ensure_route_loaded() {
+	_reuse="${1:-0}"
+	if ! command -v route_load_gateways >/dev/null 2>&1; then
+		if [ -r "${OPENSPLIT_LIB_DIR}/route.sh" ]; then
+			. "${OPENSPLIT_LIB_DIR}/route.sh"
+		else
+			return 1
+		fi
+	fi
+	if [ "$_reuse" = "1" ] && [ -n "${GW_IDS:-}" ]; then
+		return 0
+	fi
+	route_load_gateways
+	return 0
+}
+
+# Sort enabled UCI rules by ascending priority (tie-breaker: UCI order)
+_geo_sorted_enabled_rules() {
+	_idx=0
+	for _r in $(uci_list_sections opensplit rule); do
+		_idx=$((_idx + 1))
+		_en="$(uci_get_bool opensplit "$_r" enabled 1)"
+		[ "$_en" = "1" ] || continue
+		_p="$(uci_get_option opensplit "$_r" priority 100)"
+		is_valid_uint "$_p" || _p=100
+		printf '%06d %04d %s\n' "$_p" "$_idx" "$_r"
+	done | sort -k1,1n -k2,2n | awk '{print $3}'
+}
+
+# Return 0 if a rule should participate in global dnsmasq domain split-routing
+# (has geosite/domain selectors and no per-client src/port/icmp restrictions).
+_geo_rule_applies_to_dns() {
+	_r="$1"
+	_r_gs="$(uci_get_list opensplit "$_r" geosite)"
+	_r_dom="$(uci_get_list opensplit "$_r" domain)"
+	if [ -z "$_r_gs" ] && [ -z "$_r_dom" ]; then
+		return 1
+	fi
+
+	_r_proto="$(uci_get_option opensplit "$_r" proto all)"
+	if [ "$_r_proto" = "icmp" ]; then
+		return 1
+	fi
+	if [ -n "$(uci_get_list opensplit "$_r" dst_port)" ]; then
+		return 1
+	fi
+	if [ -n "$(uci_get_list opensplit "$_r" src_mac)" ] \
+		|| [ -n "$(uci_get_list opensplit "$_r" src_ip)" ] \
+		|| [ -n "$(uci_get_list opensplit "$_r" src_ip6)" ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Extract nameservers from a resolv.conf file (one IP per line)
+_geo_parse_resolv_file() {
+	_rf="$1"
+	[ -r "$_rf" ] || return 0
+	awk '
+		/^[ \t]*nameserver[ \t]+/ {
+			ip = $2
+			sub(/#.*$/, "", ip)
+			sub(/\r$/, "", ip)
+			if (ip != "") print ip
+		}
+	' "$_rf" 2>/dev/null || true
+}
+
+# Resolve direct WAN DNS servers (normalized dnsmasq format: <ip>[%<dev>]#<port>, one per line).
+# Priority:
+#   1. Explicit UCI `opensplit.main.direct_dns` list
+#   2. Auto-detected WAN DNS from /tmp/resolv.conf.d/resolv.conf.auto, /tmp/resolv.conf.auto,
+#      ubus network.interface.<wan/wan6> status, or unqualified dhcp.@dnsmasq[0].server
+# Filters out loopback and any configured OpenSplit gateway IPs to prevent loops.
+geo_resolve_direct_dns() {
+	_gw_excl=" "
+	for _gw in ${GW_IDS:-}; do
+		_g4="$(gw_var "$_gw" IPV4 2>/dev/null || true)"
+		_g6="$(gw_var "$_gw" IPV6 2>/dev/null || true)"
+		[ -n "$_g4" ] && _gw_excl="${_gw_excl}${_g4} "
+		[ -n "$_g6" ] && _gw_excl="${_gw_excl}$(printf '%s' "$_g6" | tr 'A-F' 'a-f') "
+	done
+
+	_explicit="$(uci_get_list opensplit main direct_dns)"
+	if [ -n "$_explicit" ]; then
+		printf '%s\n' "$_explicit" | while IFS= read -r _srv; do
+			[ -n "$_srv" ] || continue
+			_norm="$(normalize_dns_server "$_srv" 2>/dev/null || true)"
+			if [ -n "$_norm" ]; then
+				printf '%s\n' "$_norm"
+			else
+				log_warn "Ignoring invalid direct_dns entry: ${_srv}"
+			fi
+		done | awk '!seen[$0]++'
+		return 0
+	fi
+
+	# Auto-detect WAN DNS from OpenWrt resolv.conf.auto
+	_cands=""
+	for _rf in "${SYS_ROOT}/tmp/resolv.conf.d/resolv.conf.auto" "${SYS_ROOT}/tmp/resolv.conf.auto"; do
+		_found="$(_geo_parse_resolv_file "$_rf")"
+		if [ -n "$_found" ]; then
+			_cands="${_cands}${_cands:+
+}${_found}"
+			break
+		fi
+	done
+
+	# Supplement via ubus WAN/WAN6 status if resolv.conf.auto yielded nothing
+	if [ -z "$_cands" ] && command -v ubus >/dev/null 2>&1; then
+		_wans="$(uci_get_list opensplit main wan_ifaces) $(uci_get_list opensplit main wan6_ifaces)"
+		for _wif in $_wans; do
+			[ -n "$_wif" ] || continue
+			_uj="$(ubus call "network.interface.${_wif}" status 2>/dev/null || true)"
+			[ -n "$_uj" ] || continue
+			_udns="$(printf '%s\n' "$_uj" | awk '
+				/"dns-server"[ \t]*:/ { in_dns = 1; next }
+				in_dns && /\]/ { in_dns = 0; next }
+				in_dns {
+					s = $0
+					while (match(s, /"[0-9a-fA-F.:]+"/)) {
+						ip = substr(s, RSTART + 1, RLENGTH - 2)
+						if (ip != "") print ip
+						s = substr(s, RSTART + RLENGTH)
+					}
+				}
+			')"
+			if [ -n "$_udns" ]; then
+				_cands="${_cands}${_cands:+
+}${_udns}"
+			fi
+		done
+	fi
+
+	# Final fallback: unqualified dhcp.@dnsmasq[0].server entries
+	if [ -z "$_cands" ]; then
+		_dsrvs="$(uci_get_list dhcp '@dnsmasq[0]' server 2>/dev/null || true)"
+		if [ -n "$_dsrvs" ]; then
+			_cands="$(printf '%s\n' "$_dsrvs" | awk 'index($0, "/") == 0 { print $0 }')"
+		fi
+	fi
+
+	[ -n "$_cands" ] || return 0
+
+	printf '%s\n' "$_cands" | while IFS= read -r _srv; do
+		[ -n "$_srv" ] || continue
+		_norm="$(normalize_dns_server "$_srv" 2>/dev/null || true)"
+		[ -n "$_norm" ] || continue
+		_ip="${_norm%#*}"
+		_ip="${_ip%%\%*}"
+		case "$_ip" in
+			127.*|0.0.0.0|::|::1) continue ;;
+		esac
+		case "$_gw_excl" in
+			*" ${_ip} "*) continue ;;
+		esac
+		printf '%s\n' "$_norm"
+	done | awk '!seen[$0]++'
+}
+
+# Resolve effective DNS server for a target gateway (honoring live failover state).
+# Sets globals _GEO_DNS_EFF_GW ("<gw_id>" or "direct") and _GEO_DNS_SERVER ("<ip>[%dev]#<port>" or "").
+geo_resolve_gw_dns() {
+	_target_gw="$1"
+	_GEO_DNS_EFF_GW="direct"
+	_GEO_DNS_SERVER=""
+
+	if [ -z "$_target_gw" ] || [ "$_target_gw" = "direct" ]; then
+		return 0
+	fi
+
+	_eff4="$(route_resolve_effective_gateway "$_target_gw" v4)"
+	_eff6="$(route_resolve_effective_gateway "$_target_gw" v6)"
+
+	# Prefer active IPv4 effective gateway (DNS over IPv4 answers both A and AAAA queries)
+	if [ "$_eff4" != "direct" ]; then
+		_dev4="$(gw_var "$_eff4" IFACE_DEV)"
+		_cfg_dns="$(gw_var "$_eff4" DNS_SERVER)"
+		if [ -n "$_cfg_dns" ]; then
+			_dfam="$(dns_server_family "$_cfg_dns" "$_dev4" 2>/dev/null || true)"
+			if [ "$_dfam" = "v4" ]; then
+				_GEO_DNS_EFF_GW="$_eff4"
+				_GEO_DNS_SERVER="$_cfg_dns"
+				return 0
+			elif [ "$_dfam" = "v6" ] && [ "$_eff6" = "$_eff4" ]; then
+				_GEO_DNS_EFF_GW="$_eff4"
+				_GEO_DNS_SERVER="$_cfg_dns"
+				return 0
+			fi
+		fi
+		_g4="$(gw_var "$_eff4" IPV4)"
+		if [ -n "$_g4" ]; then
+			_GEO_DNS_EFF_GW="$_eff4"
+			_GEO_DNS_SERVER="${_g4}#53"
+			return 0
+		fi
+	fi
+
+	# Fallback to active IPv6 effective gateway (IPv6-only gateway or v4 failed over while v6 is UP)
+	if [ "$_eff6" != "direct" ]; then
+		_dev6="$(gw_var "$_eff6" IFACE_DEV)"
+		_cfg_dns6="$(gw_var "$_eff6" DNS_SERVER)"
+		if [ -n "$_cfg_dns6" ]; then
+			_dfam6="$(dns_server_family "$_cfg_dns6" "$_dev6" 2>/dev/null || true)"
+			if [ "$_dfam6" = "v6" ]; then
+				_GEO_DNS_EFF_GW="$_eff6"
+				_GEO_DNS_SERVER="$_cfg_dns6"
+				return 0
+			fi
+		fi
+		_g6="$(gw_var "$_eff6" IPV6)"
+		if [ -n "$_g6" ]; then
+			_norm6="$(normalize_dns_server "$_g6" "$_dev6" 2>/dev/null || true)"
+			if [ -n "$_norm6" ]; then
+				_GEO_DNS_EFF_GW="$_eff6"
+				_GEO_DNS_SERVER="$_norm6"
+				return 0
+			fi
+		fi
+	fi
+
+	return 0
+}
+
+# Generate <dnsmasq_conf_dir>/91-opensplit-dns.conf atomically and reload dnsmasq if changed.
+# Sets _GEO_DNS_CHANGED=1 if file changed or was removed.
+# Args: [reload_flag=1]
+geo_generate_dns_conf() {
+	_reload="${1:-1}"
+	_GEO_DNS_CHANGED=0
+	_conf_dir="$(geo_detect_dnsmasq_dir)"
+	_conf_file="${_conf_dir}/91-opensplit-dns.conf"
+
+	_dns_split="$(uci_get_bool opensplit main dns_split 1)"
+	if [ "$_dns_split" != "1" ]; then
+		if [ -f "$_conf_file" ]; then
+			if [ "${OPENSPLIT_DRY_RUN:-0}" != "1" ]; then
+				rm -f "$_conf_file" 2>/dev/null || true
+				_GEO_DNS_CHANGED=1
+				log_info "DNS split-routing disabled; removed ${_conf_file}"
+				if [ "$_reload" = "1" ]; then
+					_geo_reload_dnsmasq
+				fi
+			fi
+		fi
+		return 0
+	fi
+
+	if ! _geo_ensure_route_loaded 1; then
+		log_warn "route.sh unavailable; skipping DNS split-routing config generation"
+		return 0
+	fi
+
+	_direct_dns_lines="$(geo_resolve_direct_dns)"
+	_direct_dns_csv="$(printf '%s\n' "$_direct_dns_lines" | awk 'NF > 0 { if (out != "") out = out " "; out = out $1 } END { printf "%s", out }')"
+
+	# Resolve effective default DNS policy
+	_def_mode="direct"
+	_def_eff_gw="direct"
+	_def_srv=""
+	if [ "$OPENSPLIT_DEFAULT_POLICY" != "direct" ] && [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED)" = "1" ]; then
+		geo_resolve_gw_dns "$OPENSPLIT_DEFAULT_POLICY"
+		if [ "$_GEO_DNS_EFF_GW" != "direct" ] && [ -n "$_GEO_DNS_SERVER" ]; then
+			_def_mode="gateway"
+			_def_eff_gw="$_GEO_DNS_EFF_GW"
+			_def_srv="$_GEO_DNS_SERVER"
+		fi
+	fi
+
+	_rules="$(_geo_sorted_enabled_rules)"
+
+	# Determine if any enabled DNS-applicable rule effectively routes to a gateway
+	_has_gw_dns_rule=0
+	for _r in $_rules; do
+		_geo_rule_applies_to_dns "$_r" || continue
+		_act="$(uci_get_option opensplit "$_r" action gateway)"
+		if [ "$_act" = "gateway" ]; then
+			_rgw="$(uci_get_option opensplit "$_r" gateway "")"
+			if [ -n "$_rgw" ] && [ "$(gw_var "$_rgw" ENABLED)" = "1" ]; then
+				geo_resolve_gw_dns "$_rgw"
+				if [ "$_GEO_DNS_EFF_GW" != "direct" ] && [ -n "$_GEO_DNS_SERVER" ]; then
+					_has_gw_dns_rule=1
+					break
+				fi
+			fi
+		fi
+	done
+
+	ensure_dir "$_conf_dir"
+	_tmp_conf="${_conf_file}.tmp.$$"
+
+	{
+		printf '# Auto-generated by OpenSplit DNS Split-Routing - DO NOT EDIT\n'
+		if [ "$_def_mode" = "gateway" ]; then
+			printf '# Default DNS policy: %s (effective: %s) -> %s\n' "$OPENSPLIT_DEFAULT_POLICY" "$_def_eff_gw" "$_def_srv"
+			printf 'no-resolv\n'
+			printf 'server=%s\n' "$_def_srv"
+		else
+			printf '# Default DNS policy: direct (system WAN resolv.conf)\n'
+		fi
+
+		# Single-pass priority-ordered domain deduplication and batched server= emitter
+		(
+			for _r in $_rules; do
+				_geo_rule_applies_to_dns "$_r" || continue
+				_act="$(uci_get_option opensplit "$_r" action gateway)"
+				_emit_mode="CLAIM"
+				_upstreams=""
+
+				if [ "$_act" = "gateway" ]; then
+					_rgw="$(uci_get_option opensplit "$_r" gateway "")"
+					if [ -z "$_rgw" ] || [ "$(gw_var "$_rgw" ENABLED)" != "1" ]; then
+						continue
+					fi
+					geo_resolve_gw_dns "$_rgw"
+					if [ "$_GEO_DNS_EFF_GW" != "direct" ] && [ -n "$_GEO_DNS_SERVER" ]; then
+						_emit_mode="EMIT"
+						_upstreams="$_GEO_DNS_SERVER"
+					else
+						# Gateway and all fallbacks are DOWN -> failover rule's DNS to direct
+						_act="direct"
+					fi
+				fi
+
+				if [ "$_act" = "direct" ]; then
+					if [ "$_def_mode" = "gateway" ]; then
+						if [ -n "$_direct_dns_csv" ]; then
+							_emit_mode="EMIT"
+							_upstreams="$_direct_dns_csv"
+						else
+							log_warn "No direct WAN DNS found (configure direct_dns or wait for WAN resolv.conf.auto); direct DNS rule '${_r}' temporarily follows default DNS"
+							_emit_mode="CLAIM"
+						fi
+					else
+						# Default is direct: only emit explicit direct server=/dom/... when
+						# gateway domain rules also exist (prevents subdomain/parent overlap).
+						if [ "$_has_gw_dns_rule" = "1" ]; then
+							_emit_mode="EMIT"
+							if [ -n "$_direct_dns_csv" ]; then
+								_upstreams="$_direct_dns_csv"
+							else
+								_upstreams="#"
+							fi
+						else
+							_emit_mode="CLAIM"
+						fi
+					fi
+				fi
+
+				printf 'TARGET|%s|%s|%s\n' "$_r" "$_emit_mode" "$_upstreams"
+
+				# Stream GeoSite domains for this rule
+				uci_get_list opensplit "$_r" geosite | while IFS= read -r _tag; do
+					[ -n "$_tag" ] || continue
+					_safe="$(geo_sanitize_tag "$_tag")"
+					_dom_file="${OPENSPLIT_GEO_DIR}/geosite_${_safe}.domains"
+					if [ -s "$_dom_file" ]; then
+						awk 'NF > 0 { print "D|" $1 }' "$_dom_file"
+					fi
+				done
+
+				# Stream inline custom domains for this rule
+				_doms="$(uci_get_list opensplit "$_r" domain)"
+				if [ -n "$_doms" ]; then
+					printf '%s\n' "$_doms" | _geo_normalize_geosite_awk | awk 'NF > 0 { print "D|" $1 }'
+				fi
+			done
+		) | awk -F'|' '
+		function flush_batch(    i) {
+			if (cnt > 0 && cur_mode == "EMIT" && n_srvs > 0) {
+				for (i = 1; i <= n_srvs; i++) {
+					print "server=" buf "/" srvs[i]
+				}
+			}
+			buf = ""
+			cnt = 0
+		}
+		BEGIN {
+			max_doms = 8
+			max_len = 400
+			cur_mode = "CLAIM"
+			n_srvs = 0
+			max_srv_len = 0
+			buf = ""
+			cnt = 0
+		}
+		$1 == "TARGET" {
+			flush_batch()
+			cur_rule = $2
+			cur_mode = $3
+			n_srvs = split($4, srvs, " ")
+			max_srv_len = 0
+			for (i = 1; i <= n_srvs; i++) {
+				if (length(srvs[i]) > max_srv_len) max_srv_len = length(srvs[i])
+			}
+			if (cur_mode == "EMIT" && n_srvs > 0) {
+				printf "# rule: %s -> %s\n", cur_rule, $4
+			}
+			next
+		}
+		$1 == "D" {
+			d = $2
+			if (d == "" || (d in seen)) next
+			seen[d] = 1
+			if (cur_mode != "EMIT" || n_srvs <= 0) next
+			cand = buf "/" d
+			# "server=" (7) + cand + "/" (1) + max_srv_len
+			if (cnt > 0 && (cnt >= max_doms || 7 + length(cand) + 1 + max_srv_len > max_len)) {
+				flush_batch()
+				buf = "/" d
+				cnt = 1
+			} else {
+				buf = cand
+				cnt++
+			}
+		}
+		END {
+			flush_batch()
+		}
+		'
+	} > "$_tmp_conf"
+
+	_changed=1
+	if [ -f "$_conf_file" ] && cmp -s "$_tmp_conf" "$_conf_file" 2>/dev/null; then
+		_changed=0
+	fi
+
+	if [ "$_changed" = "1" ]; then
+		mv -f "$_tmp_conf" "$_conf_file"
+		_GEO_DNS_CHANGED=1
+		log_info "Updated dnsmasq DNS split-routing config: ${_conf_file}"
+		if [ "$_reload" = "1" ]; then
+			_geo_reload_dnsmasq
+		fi
+	else
+		rm -f "$_tmp_conf" 2>/dev/null || true
+		log_debug "dnsmasq DNS split-routing config unchanged: ${_conf_file}"
+	fi
+
+	return 0
+}
+
+# Print DNS split-routing runtime summary JSON object for state.json
+geo_get_dns_summary_json() {
+	_dns_split="$(uci_get_bool opensplit main dns_split 1)"
+	_conf_dir="$(geo_detect_dnsmasq_dir)"
+	_conf_file="${_conf_dir}/91-opensplit-dns.conf"
+
+	if [ "$_dns_split" != "1" ]; then
+		printf '{"enabled":false,"default_mode":"direct","default_gateway":"","default_server":"","direct_servers":[],"conf_file":%s}' \
+			"$(json_str "$_conf_file")"
+		return 0
+	fi
+
+	_geo_ensure_route_loaded 1 >/dev/null 2>&1 || true
+
+	_def_mode="direct"
+	_def_gw=""
+	_def_srv=""
+	if [ "${OPENSPLIT_DEFAULT_POLICY:-direct}" != "direct" ] && [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED 2>/dev/null || echo 0)" = "1" ]; then
+		geo_resolve_gw_dns "$OPENSPLIT_DEFAULT_POLICY"
+		if [ "$_GEO_DNS_EFF_GW" != "direct" ] && [ -n "$_GEO_DNS_SERVER" ]; then
+			_def_mode="gateway"
+			_def_gw="$_GEO_DNS_EFF_GW"
+			_def_srv="$_GEO_DNS_SERVER"
+		fi
+	fi
+
+	_dir_json=""
+	_direct_dns_lines="$(geo_resolve_direct_dns)"
+	if [ -n "$_direct_dns_lines" ]; then
+		for _ds in $_direct_dns_lines; do
+			[ -n "$_ds" ] || continue
+			_dir_json="${_dir_json}${_dir_json:+,}$(json_str "$_ds")"
+		done
+	fi
+
+	printf '{"enabled":true,"default_mode":%s,"default_gateway":%s,"default_server":%s,"direct_servers":[%s],"conf_file":%s}' \
+		"$(json_str "$_def_mode")" \
+		"$(json_str "$_def_gw")" \
+		"$(json_str "$_def_srv")" \
+		"$_dir_json" \
+		"$(json_str "$_conf_file")"
+}
+
+# Resolve which DNS upstream OpenSplit routes queries for a given domain ($1) to.
+# Prints a human-readable upstream descriptor (e.g. "10.10.10.2#53 (gw_main)" or "direct (223.5.5.5#53)").
+geo_resolve_domain_dns() {
+	_dom="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+	_dns_split="$(uci_get_bool opensplit main dns_split 1)"
+	if [ "$_dns_split" != "1" ]; then
+		echo "disabled"
+		return 0
+	fi
+
+	_geo_ensure_route_loaded 1 >/dev/null 2>&1 || true
+
+	_direct_dns_lines="$(geo_resolve_direct_dns)"
+	_direct_disp="$(printf '%s\n' "$_direct_dns_lines" | awk 'NF > 0 { if (out != "") out = out ", "; out = out $1 } END { printf "%s", out }')"
+	[ -n "$_direct_disp" ] || _direct_disp="system resolv.conf"
+
+	_rules="$(_geo_sorted_enabled_rules)"
+	for _r in $_rules; do
+		_geo_rule_applies_to_dns "$_r" || continue
+		_hit=0
+		for _d in $(uci_get_list opensplit "$_r" domain); do
+			_dl="$(printf '%s' "$_d" | tr 'A-Z' 'a-z')"
+			if [ "$_dom" = "$_dl" ]; then
+				_hit=1; break
+			fi
+			case "$_dom" in
+				*".${_dl}") _hit=1; break ;;
+			esac
+		done
+		if [ "$_hit" = "0" ]; then
+			for _tag in $(uci_get_list opensplit "$_r" geosite); do
+				_safe="$(geo_sanitize_tag "$_tag")"
+				_dom_file="${OPENSPLIT_GEO_DIR}/geosite_${_safe}.domains"
+				[ -r "$_dom_file" ] && [ -s "$_dom_file" ] || continue
+				if awk -v dom="$_dom" '
+					{
+						gsub(/\r/, "")
+						s = tolower($0)
+						if (s == "" || substr(s, 1, 1) == "#") next
+						if (dom == s) { f = 1; exit 0 }
+						suf = "." s
+						if (length(dom) > length(suf) && substr(dom, length(dom) - length(suf) + 1) == suf) { f = 1; exit 0 }
+					}
+					END { exit (f ? 0 : 1) }
+				' "$_dom_file"; then
+					_hit=1; break
+				fi
+			done
+		fi
+
+		if [ "$_hit" = "1" ]; then
+			_act="$(uci_get_option opensplit "$_r" action gateway)"
+			if [ "$_act" = "gateway" ]; then
+				_rgw="$(uci_get_option opensplit "$_r" gateway "")"
+				if [ -n "$_rgw" ] && [ "$(gw_var "$_rgw" ENABLED)" = "1" ]; then
+					geo_resolve_gw_dns "$_rgw"
+					if [ "$_GEO_DNS_EFF_GW" != "direct" ] && [ -n "$_GEO_DNS_SERVER" ]; then
+						printf '%s (%s)\n' "$_GEO_DNS_SERVER" "$_GEO_DNS_EFF_GW"
+						return 0
+					fi
+				fi
+			fi
+			printf 'direct (%s)\n' "$_direct_disp"
+			return 0
+		fi
+	done
+
+	# Default policy
+	if [ "${OPENSPLIT_DEFAULT_POLICY:-direct}" != "direct" ] && [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED)" = "1" ]; then
+		geo_resolve_gw_dns "$OPENSPLIT_DEFAULT_POLICY"
+		if [ "$_GEO_DNS_EFF_GW" != "direct" ] && [ -n "$_GEO_DNS_SERVER" ]; then
+			printf '%s (%s)\n' "$_GEO_DNS_SERVER" "$_GEO_DNS_EFF_GW"
+			return 0
+		fi
+	fi
+
+	printf 'direct (%s)\n' "$_direct_disp"
+	return 0
+}
+
+# Generate both dnsmasq drop-ins (90-opensplit-geosite.conf + 91-opensplit-dns.conf)
+# atomically and reload dnsmasq ONCE if either file changed.
+# Args: [reload_flag=1]
+geo_generate_dnsmasq_conf() {
+	_reload="${1:-1}"
+	_GEO_NFTSET_CHANGED=0
+	_GEO_DNS_CHANGED=0
+
+	_geo_generate_nftset_conf
+	geo_generate_dns_conf 0
+
+	if [ "$_reload" = "1" ] && { [ "$_GEO_NFTSET_CHANGED" = "1" ] || [ "$_GEO_DNS_CHANGED" = "1" ]; }; then
+		_geo_reload_dnsmasq
+	fi
+
+	return 0
+}
+
 geo_remove_dnsmasq_conf() {
 	_reload="${1:-1}"
 	_conf_dir="$(geo_detect_dnsmasq_dir)"
-	_conf_file="${_conf_dir}/90-opensplit-geosite.conf"
-	if [ -f "$_conf_file" ]; then
-		if [ "${OPENSPLIT_DRY_RUN:-0}" != "1" ]; then
-			rm -f "$_conf_file" 2>/dev/null || true
-			log_info "Removed dnsmasq nftset config: ${_conf_file}"
-			if [ "$_reload" = "1" ]; then
-				_geo_reload_dnsmasq
+	_removed=0
+	for _cf in "${_conf_dir}/90-opensplit-geosite.conf" "${_conf_dir}/91-opensplit-dns.conf"; do
+		if [ -f "$_cf" ]; then
+			if [ "${OPENSPLIT_DRY_RUN:-0}" != "1" ]; then
+				rm -f "$_cf" 2>/dev/null || true
+				log_info "Removed dnsmasq config: ${_cf}"
+				_removed=1
+			else
+				log_debug "OPENSPLIT_DRY_RUN=1: would remove ${_cf}"
 			fi
-		else
-			log_debug "OPENSPLIT_DRY_RUN=1: would remove ${_conf_file}"
 		fi
+	done
+	if [ "$_removed" = "1" ] && [ "$_reload" = "1" ]; then
+		_geo_reload_dnsmasq
 	fi
 	return 0
 }
@@ -1210,6 +1901,9 @@ case "$0" in
 			dnsmasq)
 				geo_generate_dnsmasq_conf "$@"
 				;;
+			dns)
+				geo_generate_dns_conf "$@"
+				;;
 			meta)
 				geo_get_meta_json
 				;;
@@ -1217,7 +1911,7 @@ case "$0" in
 				geo_format_nft_elements "$@"
 				;;
 			*)
-				printf 'Usage: %s {update|ensure|collect|dnsmasq|meta|format} [args...]\n' "$0" >&2
+				printf 'Usage: %s {update|ensure|collect|dnsmasq|dns|meta|format} [args...]\n' "$0" >&2
 				exit 1
 				;;
 		esac

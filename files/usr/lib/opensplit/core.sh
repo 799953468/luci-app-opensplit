@@ -99,6 +99,17 @@ _core_geo_meta_json() {
 		"$(json_str "$_mirror")" "$(json_bool "$_dnsmasq_ok")"
 }
 
+_core_dns_summary_json() {
+	if command -v geo_get_dns_summary_json >/dev/null 2>&1; then
+		geo_get_dns_summary_json
+		return 0
+	fi
+
+	_ds_en="$(uci_get_bool opensplit main dns_split 1)"
+	printf '{"enabled":%s,"default_mode":"direct","default_gateway":"","default_server":"","direct_servers":[],"conf_file":""}' \
+		"$(json_bool "$_ds_en")"
+}
+
 core_is_running() {
 	if [ -f "${OPENSPLIT_STATE_DIR}/running" ]; then
 		_rval="$(cat "${OPENSPLIT_STATE_DIR}/running" 2>/dev/null | tr -d ' \t\r\n')"
@@ -152,7 +163,8 @@ core_write_state_json() {
 
 	_nss_json="$(nss_get_summary_json)"
 	_geo_json="$(_core_geo_meta_json)"
-	_stats_json="$(nft_get_counters_json)"
+	_dns_json="$(_core_dns_summary_json)"
+	_stats_json="$(nft_get_counters_json "$_running")"
 
 	# LAN IPv6 prefixes array
 	_pd_json=""
@@ -160,7 +172,10 @@ core_write_state_json() {
 		_pd_json="${_pd_json}${_pd_json:+,}$(json_str "$_pd")"
 	done
 
-	# Gateways object
+	# Gateways object (source watchdog.state once to avoid 12 awk forks per gateway)
+	if [ -r "${OPENSPLIT_STATE_DIR}/watchdog.state" ]; then
+		. "${OPENSPLIT_STATE_DIR}/watchdog.state" 2>/dev/null || true
+	fi
 	_gws_json=""
 	for _gw in $GW_IDS; do
 		_g_name="$(gw_var "$_gw" NAME)"
@@ -175,6 +190,7 @@ core_write_state_json() {
 		_g_mark="$(gw_var "$_gw" FWMARK)"
 		_g_prio="$(gw_var "$_gw" PRIORITY)"
 		_g_fb="$(gw_var "$_gw" FALLBACK)"
+		_g_dns="$(gw_var "$_gw" DNS_SERVER)"
 
 		_v4_cfg=0; _v4_st="disabled"
 		if [ -n "$_g_v4" ]; then
@@ -206,21 +222,21 @@ core_write_state_json() {
 			_agg="down"
 		fi
 
-		_v4_lat="$(_read_wd_metric "gw_${_gw}_v4_latency_ms" 0)"
-		_v4_cf="$(_read_wd_metric "gw_${_gw}_v4_consecutive_fails" 0)"
-		_v4_co="$(_read_wd_metric "gw_${_gw}_v4_consecutive_ok" 0)"
-		_v4_lc="$(_read_wd_metric "gw_${_gw}_v4_last_check" "$_now")"
-		_v4_lch="$(_read_wd_metric "gw_${_gw}_v4_last_change" "$_started")"
-		_v4_fc="$(_read_wd_metric "gw_${_gw}_v4_failover_count" 0)"
+		eval "_v4_lat=\${gw_${_gw}_v4_latency_ms:-0}"
+		eval "_v4_cf=\${gw_${_gw}_v4_consecutive_fails:-0}"
+		eval "_v4_co=\${gw_${_gw}_v4_consecutive_ok:-0}"
+		eval "_v4_lc=\${gw_${_gw}_v4_last_check:-$_now}"
+		eval "_v4_lch=\${gw_${_gw}_v4_last_change:-$_started}"
+		eval "_v4_fc=\${gw_${_gw}_v4_failover_count:-0}"
 
-		_v6_lat="$(_read_wd_metric "gw_${_gw}_v6_latency_ms" 0)"
-		_v6_cf="$(_read_wd_metric "gw_${_gw}_v6_consecutive_fails" 0)"
-		_v6_co="$(_read_wd_metric "gw_${_gw}_v6_consecutive_ok" 0)"
-		_v6_lc="$(_read_wd_metric "gw_${_gw}_v6_last_check" "$_now")"
-		_v6_lch="$(_read_wd_metric "gw_${_gw}_v6_last_change" "$_started")"
-		_v6_fc="$(_read_wd_metric "gw_${_gw}_v6_failover_count" 0)"
+		eval "_v6_lat=\${gw_${_gw}_v6_latency_ms:-0}"
+		eval "_v6_cf=\${gw_${_gw}_v6_consecutive_fails:-0}"
+		eval "_v6_co=\${gw_${_gw}_v6_consecutive_ok:-0}"
+		eval "_v6_lc=\${gw_${_gw}_v6_last_check:-$_now}"
+		eval "_v6_lch=\${gw_${_gw}_v6_last_change:-$_started}"
+		eval "_v6_fc=\${gw_${_gw}_v6_failover_count:-0}"
 
-		_gw_obj="$(printf '%s:{"name":%s,"enabled":%s,"iface":%s,"topology":%s,"ipv4":%s,"ipv6":%s,"ipv6_auto":%s,"mac":%s,"rt_table":%s,"fwmark":%s,"priority":%s,"fallback_gateway":%s,"status":%s,"v4":{"configured":%s,"status":%s,"latency_ms":%s,"consecutive_fails":%s,"consecutive_ok":%s,"last_check":%s,"last_change":%s,"failover_count":%s},"v6":{"configured":%s,"status":%s,"latency_ms":%s,"consecutive_fails":%s,"consecutive_ok":%s,"last_check":%s,"last_change":%s,"failover_count":%s}}' \
+		_gw_obj="$(printf '%s:{"name":%s,"enabled":%s,"iface":%s,"topology":%s,"ipv4":%s,"ipv6":%s,"ipv6_auto":%s,"mac":%s,"dns_server":%s,"rt_table":%s,"fwmark":%s,"priority":%s,"fallback_gateway":%s,"status":%s,"v4":{"configured":%s,"status":%s,"latency_ms":%s,"consecutive_fails":%s,"consecutive_ok":%s,"last_check":%s,"last_change":%s,"failover_count":%s},"v6":{"configured":%s,"status":%s,"latency_ms":%s,"consecutive_fails":%s,"consecutive_ok":%s,"last_check":%s,"last_change":%s,"failover_count":%s}}' \
 			"$(json_str "$_gw")" \
 			"$(json_str "$_g_name")" \
 			"$(json_bool "$_g_en")" \
@@ -230,6 +246,7 @@ core_write_state_json() {
 			"$(json_str "$_g_v6")" \
 			"$(json_bool "$_g_v6_auto")" \
 			"$(json_str "$_g_mac")" \
+			"$(json_str "$_g_dns")" \
 			"${_g_tab:-0}" \
 			"$(json_str "$_g_mark")" \
 			"${_g_prio:-100}" \
@@ -245,7 +262,7 @@ core_write_state_json() {
 		_gws_json="${_gws_json}${_gws_json:+,}${_gw_obj}"
 	done
 
-	_state_json="$(printf '{"schema_version":1,"running":%s,"enabled":%s,"pid":%s,"started_at":%s,"updated_at":%s,"default_policy":%s,"active_default_policy":%s,"mark_mask":%s,"direct_mark":%s,"nss":%s,"geo":%s,"lan_ipv6_prefixes":[%s],"gateways":{%s},"stats":%s}\n' \
+	_state_json="$(printf '{"schema_version":1,"running":%s,"enabled":%s,"pid":%s,"started_at":%s,"updated_at":%s,"default_policy":%s,"active_default_policy":%s,"mark_mask":%s,"direct_mark":%s,"nss":%s,"geo":%s,"dns":%s,"lan_ipv6_prefixes":[%s],"gateways":{%s},"stats":%s}\n' \
 		"$(json_bool "$_running")" \
 		"$(json_bool "$_enabled")" \
 		"$_pid" \
@@ -257,6 +274,7 @@ core_write_state_json() {
 		"$(json_str "$OPENSPLIT_DIRECT_MARK")" \
 		"$_nss_json" \
 		"$_geo_json" \
+		"$_dns_json" \
 		"$_pd_json" \
 		"$_gws_json" \
 		"$_stats_json")"
@@ -268,6 +286,27 @@ core_write_state_json() {
 # ------------------------------------------------------------------------------
 # Lifecycle Commands: start / stop / restart / reload
 # ------------------------------------------------------------------------------
+
+# Enable kernel conntrack flow accounting live so hardware/software offloaded
+# flows (PPE/NSS flowtable & ECM) report accurate packet/byte counters.
+# Never modifies fw4 or /etc/sysctl.d/90-opensplit.conf.
+_core_enable_conntrack_acct() {
+	if [ "$OPENSPLIT_DRY_RUN" = "1" ] || [ -n "$SYS_ROOT" ]; then
+		return 0
+	fi
+	_acct_proc="/proc/sys/net/netfilter/nf_conntrack_acct"
+	if [ -r "$_acct_proc" ]; then
+		_cur_acct="$(cat "$_acct_proc" 2>/dev/null | tr -d ' \t\r\n' || true)"
+		if [ "$_cur_acct" != "1" ]; then
+			if command -v sysctl >/dev/null 2>&1; then
+				sysctl -w net.netfilter.nf_conntrack_acct=1 >/dev/null 2>&1 || true
+			elif [ -w "$_acct_proc" ]; then
+				printf '1\n' > "$_acct_proc" 2>/dev/null || true
+			fi
+		fi
+	fi
+	return 0
+}
 
 core_start() {
 	opensplit_load_log_level
@@ -300,12 +339,21 @@ core_start() {
 	# 3. Manage single-arm sysctls ONLY when single-arm gateways are active
 	nss_apply_single_arm_sysctls $SINGLE_ARM_DEVS
 
+	# 3b. Enable live conntrack flow accounting for accurate offloaded traffic counters
+	_core_enable_conntrack_acct
+
 	# 4. Atomically create table inet opensplit BEFORE dnsmasq nftset config (ARCHITECTURE.md §6.3)
 	if ! nft_apply_full; then
 		log_error "Aborting OpenSplit start because nftables ruleset failed to load"
 		opensplit_unlock core
 		return 1
 	fi
+
+	# 4b. Seed cumulative conntrack accounting baseline from this start
+	nft_reset_traffic_acct seed
+
+	# 4c. Flush any stale proxy-marked flows belonging to bypass_devices
+	nss_defunct_bypass_devices "$OPENSPLIT_MARK_MASK" || true
 
 	# 5. Generate dnsmasq-full nftset drop-in and reload dnsmasq
 	if command -v geo_generate_dnsmasq_conf >/dev/null 2>&1; then
@@ -343,10 +391,19 @@ core_stop() {
 		geo_remove_dnsmasq_conf 1 || true
 	fi
 
-	# 2. Delete ONLY table inet opensplit
+	# 2. Delete ONLY table inet opensplit and reset cumulative traffic state
 	nft_teardown
+	nft_reset_traffic_acct clear
 
 	# 3. Clean OpenSplit ip rules (800..849, 900..999) and gateway routing tables
+	route_load_gateways >/dev/null 2>&1 || true
+	for _gw in ${GW_ENABLED_IDS:-}; do
+		_gm="$(gw_var "$_gw" FWMARK 2>/dev/null || true)"
+		if [ -n "$_gm" ]; then
+			nss_defunct_gateway v4 "$_gm" "$OPENSPLIT_MARK_MASK" || true
+			nss_defunct_gateway v6 "$_gm" "$OPENSPLIT_MARK_MASK" || true
+		fi
+	done
 	route_teardown_all
 
 	# 4. Remove /etc/sysctl.d/90-opensplit.conf
@@ -390,12 +447,16 @@ core_reload() {
 
 	route_setup_all
 	nss_apply_single_arm_sysctls $SINGLE_ARM_DEVS
+	_core_enable_conntrack_acct
 
 	if ! nft_apply_full; then
 		log_error "Atomic nftables reload failed"
 		opensplit_unlock core
 		return 1
 	fi
+
+	# Flush stale proxy-marked conntrack/PPE flows for bypass_devices
+	nss_defunct_bypass_devices "$OPENSPLIT_MARK_MASK" || true
 
 	if command -v geo_generate_dnsmasq_conf >/dev/null 2>&1; then
 		geo_generate_dnsmasq_conf 1 || log_warn "dnsmasq nftset reload reported warnings"
@@ -477,6 +538,11 @@ core_apply_failover() {
 		fi
 	fi
 
+	# Sync DNS split-routing upstream targets with new failover state
+	if command -v geo_generate_dns_conf >/dev/null 2>&1; then
+		geo_generate_dns_conf 1 || log_warn "DNS split-routing update reported warnings during failover"
+	fi
+
 	core_write_state_json >/dev/null
 	opensplit_unlock failover
 	return 0
@@ -514,8 +580,11 @@ core_hotplug_iface() {
 		*) return 0 ;;
 	esac
 
-	log_info "Hotplug iface event: action=${_action} iface=${_iface}; refreshing LAN IPv6 PD & gateway routes"
+	log_info "Hotplug iface event: action=${_action} iface=${_iface}; refreshing LAN IPv6 PD, gateway routes & DNS split"
 	core_refresh_local_v6
+	if command -v geo_generate_dns_conf >/dev/null 2>&1; then
+		geo_generate_dns_conf 1 || true
+	fi
 	return 0
 }
 
@@ -566,6 +635,7 @@ core_status() {
 	printf 'Default Policy : %s\n' "$OPENSPLIT_DEFAULT_POLICY"
 	printf 'Mark Mask      : %s (direct=%s)\n' "$OPENSPLIT_MARK_MASK" "$OPENSPLIT_DIRECT_MARK"
 	printf 'LAN Interfaces : %s\n' "$OPENSPLIT_LAN_DEVS"
+	printf 'DNS Split      : %s\n' "$(json_bool "${OPENSPLIT_DNS_SPLIT:-1}")"
 	printf 'Offload Stack  : %s (wifi_nss=%s, hw_flows=%s)\n' "$_stack" "$(json_bool "$_wifi")" "$_hwf"
 
 	_pds="$(route_collect_lan_ipv6_prefixes)"
@@ -1125,8 +1195,13 @@ core_test_route() {
 		_kroute="${_resolved_ip:-$_target} via ${_nh} dev $(gw_var "$_eff_gw" IFACE_DEV) table ${_rt_table}"
 	fi
 
+	_dns_upstream=""
+	if [ "$_is_domain" = "1" ] && command -v geo_resolve_domain_dns >/dev/null 2>&1; then
+		_dns_upstream="$(geo_resolve_domain_dns "$_target")"
+	fi
+
 	if [ "$_json" = "1" ]; then
-		printf '{"target":%s,"resolved_ip":%s,"family":%s,"src_ip":%s,"src_mac":%s,"proto":%s,"port":%s,"matched_stage":%s,"matched_rule":%s,"configured_action":%s,"configured_gateway":%s,"effective_action":%s,"effective_gateway":%s,"failover_active":%s,"fwmark":%s,"rt_table":%s,"kernel_route":%s}\n' \
+		printf '{"target":%s,"resolved_ip":%s,"family":%s,"src_ip":%s,"src_mac":%s,"proto":%s,"port":%s,"matched_stage":%s,"matched_rule":%s,"configured_action":%s,"configured_gateway":%s,"effective_action":%s,"effective_gateway":%s,"failover_active":%s,"fwmark":%s,"rt_table":%s,"kernel_route":%s,"dns_upstream":%s}\n' \
 			"$(json_str "$_target")" \
 			"$(json_str "$_resolved_ip")" \
 			"$(json_str "$_family")" \
@@ -1143,7 +1218,8 @@ core_test_route() {
 			"$(json_bool "$_failover_active")" \
 			"$(json_str "$_fwmark")" \
 			"${_rt_table:-254}" \
-			"$(json_str "$_kroute")"
+			"$(json_str "$_kroute")" \
+			"$(json_str "$_dns_upstream")"
 	else
 		printf 'Target             : %s (%s, %s)\n' "$_target" "${_resolved_ip:-unresolved}" "$_family"
 		printf 'Matched Stage      : %s (%s)\n' "$_matched_stage" "$_matched_rule"
@@ -1151,6 +1227,9 @@ core_test_route() {
 		printf 'Effective Action   : %s%s (failover=%s)\n' "$_eff_action" "${_eff_gw:+ -> $_eff_gw}" "$(json_bool "$_failover_active")"
 		printf 'fwmark / rt_table  : %s / %s\n' "$_fwmark" "$_rt_table"
 		printf 'Kernel Route       : %s\n' "${_kroute:-n/a}"
+		if [ -n "$_dns_upstream" ]; then
+			printf 'DNS Upstream       : %s\n' "$_dns_upstream"
+		fi
 	fi
 	return 0
 }

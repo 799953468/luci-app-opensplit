@@ -409,13 +409,20 @@ fallback_status_json() {
 	local enabled_raw enabled_json default_policy nss_mode detected_stack
 	local geo_mirror rules_count devices_count mark_mask direct_mark
 	local now_ts pid_val running_json geo_meta_json geo_last_updated
-	local dnsmasq_ok
+	local dnsmasq_ok dns_split_raw dns_split_json
 
 	enabled_raw="$(conf_get_global "enabled" "0")"
 	if [ "${enabled_raw}" = "1" ]; then
 		enabled_json="true"
 	else
 		enabled_json="false"
+	fi
+
+	dns_split_raw="$(conf_get_global "dns_split" "1")"
+	if [ "${dns_split_raw}" = "1" ]; then
+		dns_split_json="true"
+	else
+		dns_split_json="false"
 	fi
 
 	default_policy="$(conf_get_global "default_policy" "direct")"
@@ -455,7 +462,7 @@ fallback_status_json() {
 		esac
 	fi
 
-	printf '{"schema_version":1,"running":%s,"enabled":%s,"pid":%s,"started_at":0,"updated_at":%s,"default_policy":"%s","active_default_policy":"%s","mark_mask":"%s","direct_mark":"%s","nss":{"configured_mode":"%s","detected_stack":"%s","status":"ok","wifi_nss_active":false,"hw_offload_flows":0,"warnings":[],"errors":[]},"geo":{"last_updated":%s,"mirror":"%s","dnsmasq_nftset_supported":%s,"sets":{}},"lan_ipv6_prefixes":[],"gateways":{},"stats":{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{},"gateway_bytes":{}}}\n' \
+	printf '{"schema_version":1,"running":%s,"enabled":%s,"pid":%s,"started_at":0,"updated_at":%s,"default_policy":"%s","active_default_policy":"%s","mark_mask":"%s","direct_mark":"%s","nss":{"configured_mode":"%s","detected_stack":"%s","status":"ok","wifi_nss_active":false,"hw_offload_flows":0,"warnings":[],"errors":[]},"geo":{"last_updated":%s,"mirror":"%s","dnsmasq_nftset_supported":%s,"sets":{}},"dns":{"enabled":%s,"default_mode":"direct","default_gateway":"","default_server":"","direct_servers":[],"conf_file":""},"lan_ipv6_prefixes":[],"gateways":{},"stats":{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{},"gateway_bytes":{}}}\n' \
 		"${running_json}" \
 		"${enabled_json}" \
 		"${pid_val}" \
@@ -469,13 +476,65 @@ fallback_status_json() {
 		"${geo_last_updated}" \
 		"$(json_escape "${geo_mirror}")" \
 		"${dnsmasq_ok}" \
+		"${dns_split_json}" \
 		"${rules_count}" \
 		"${devices_count}"
 }
 
 method_status() {
-	local cli_bin out state_file
+	local cli_bin out state_file pid_file uci_file wd_pid wd_alive now_ts updated_at age max_age
 	state_file="${OPENSPLIT_STATE_DIR}/state.json"
+	pid_file="${OPENSPLIT_STATE_DIR}/watchdog.pid"
+	uci_file="${OPENSPLIT_UCI_CONF_DIR}/opensplit"
+
+	# Prefer fresh state.json maintained by watchdog/core so frequent LuCI polls (5s)
+	# do not repeatedly spawn full conntrack/nft/geo recalculations.
+	if [ -r "${state_file}" ] && { [ ! -e "${uci_file}" ] || [ ! "${uci_file}" -nt "${state_file}" ]; }; then
+		out="$(cat "${state_file}" 2>/dev/null || true)"
+		if is_json_object "${out}"; then
+			wd_alive=0
+			if [ -r "${pid_file}" ]; then
+				wd_pid="$(tr -cd '0-9' < "${pid_file}" 2>/dev/null || true)"
+				if [ -n "${wd_pid}" ] && kill -0 "${wd_pid}" 2>/dev/null; then
+					wd_alive=1
+				fi
+			fi
+
+			max_age=10
+			if [ "${wd_alive}" = "1" ]; then
+				max_age=30
+			fi
+
+			updated_at="$(awk '
+				match($0, /"updated_at"[ \t]*:[ \t]*[0-9]+/) {
+					s = substr($0, RSTART, RLENGTH)
+					sub(/.*:[ \t]*/, "", s)
+					print s
+					exit
+				}' "${state_file}" 2>/dev/null || true)"
+			now_ts="$(date +%s 2>/dev/null || echo 0)"
+			case "${updated_at}" in
+				""|*[!0-9]*) updated_at=0 ;;
+			esac
+			case "${now_ts}" in
+				""|*[!0-9]*) now_ts=0 ;;
+			esac
+
+			age=$((now_ts - updated_at))
+			if [ "${age}" -lt 0 ]; then
+				age=0
+			fi
+
+			if [ "${updated_at}" -gt 0 ] && [ "${age}" -le "${max_age}" ]; then
+				case "${out}" in
+					*'"gateways"'*'"stats"'*|*'"stats"'*'"gateways"'*)
+						printf '%s\n' "${out}"
+						return 0
+						;;
+				esac
+			fi
+		fi
+	fi
 
 	if cli_bin="$(resolve_cli)"; then
 		out="$("${cli_bin}" status --json 2>/dev/null || true)"

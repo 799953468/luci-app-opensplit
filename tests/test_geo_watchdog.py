@@ -297,6 +297,214 @@ class TestGeoAndWatchdog(unittest.TestCase):
             self.assertRegex(log_text, r"ip -6 route replace default via fe80::2e0:4cff:fe68:1234 dev lan4 table 201")
             self.assertRegex(log_text, r"ip -6 rule add .*fwmark 0x00010000/0x00ff0000 .*lookup 201")
 
+    # ------------------------------------------------------------------
+    # 3. DNS Gateway Split-Routing (91-opensplit-dns.conf, pref 850..899, failover)
+    # ------------------------------------------------------------------
+    def test_dns_split_default_gateway_auto_direct_and_test_route(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # Simulate OpenWrt WAN resolv.conf.auto (including loopback & gw IP that must be filtered)
+            resolv_auto = sb.sys_root / "tmp" / "resolv.conf.d" / "resolv.conf.auto"
+            resolv_auto.parent.mkdir(parents=True, exist_ok=True)
+            resolv_auto.write_text(
+                "# Interface wan\n"
+                "nameserver 127.0.0.1\n"
+                "nameserver 10.10.10.2\n"
+                "nameserver 202.96.128.86\n"
+                "nameserver 202.96.134.133\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            rc, out, err = sb.run_opensplit("update-geo --force")
+            self.assertEqual(rc, 0, f"update-geo failed:\n{out}\n{err}")
+
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            dns_conf = sb.dnsmasq_dir / "91-opensplit-dns.conf"
+            self.assertTrue(dns_conf.is_file(), f"Expected {dns_conf}")
+            conf_text = dns_conf.read_text(encoding="utf-8")
+
+            # Default policy is gw_main -> no-resolv + server=10.10.10.2#53
+            self.assertIn("no-resolv", conf_text)
+            self.assertIn("server=10.10.10.2#53", conf_text)
+            # CN direct domains route to auto-detected WAN ISP DNS (not 127.0.0.1 or 10.10.10.2)
+            self.assertIn("baidu.com", conf_text)
+            self.assertIn("/202.96.128.86#53", conf_text)
+            self.assertIn("/202.96.134.133#53", conf_text)
+            self.assertNotIn("/127.0.0.1#", conf_text)
+            # Overseas rule domains route to gw_main
+            self.assertRegex(conf_text, r"server=/[^\n]*openai\.com[^\n]*/10\.10\.10\.2#53")
+
+            # Verify state.json includes DNS summary
+            st = sb.read_state_json()
+            self.assertIn("dns", st)
+            self.assertTrue(st["dns"]["enabled"])
+            self.assertEqual(st["dns"]["default_mode"], "gateway")
+            self.assertEqual(st["dns"]["default_gateway"], "gw_main")
+            self.assertEqual(st["dns"]["default_server"], "10.10.10.2#53")
+            self.assertIn("202.96.128.86#53", st["dns"]["direct_servers"])
+
+            # Verify test-route reports dns_upstream for domains
+            rc, out, err = sb.run_opensplit("test-route baidu.com --json")
+            self.assertEqual(rc, 0, f"test-route baidu.com failed:\n{out}\n{err}")
+            tr_cn = json.loads(out)
+            self.assertIn("202.96.128.86#53", tr_cn.get("dns_upstream", ""))
+            self.assertTrue(tr_cn.get("dns_upstream", "").startswith("direct"))
+
+            rc, out, err = sb.run_opensplit("test-route openai.com --json")
+            self.assertEqual(rc, 0, f"test-route openai.com failed:\n{out}\n{err}")
+            tr_over = json.loads(out)
+            self.assertEqual(tr_over.get("dns_upstream"), "10.10.10.2#53 (gw_main)")
+
+            # Stop cleans up both drop-ins
+            rc, out, err = sb.run_opensplit("stop")
+            self.assertEqual(rc, 0, f"stop failed:\n{out}\n{err}")
+            self.assertFalse(dns_conf.exists(), "stop should remove 91-opensplit-dns.conf")
+
+    def test_dns_split_default_direct_and_priority_dedup(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace("\toption default_policy 'gw_main'\n", "\toption default_policy 'direct'\n")
+            uci_txt = uci_txt.replace(
+                "\tlist geosite 'cn'\n",
+                "\tlist geosite 'cn'\n\tlist domain 'shared.example.com'\n",
+            )
+            uci_txt = uci_txt.replace(
+                "\tlist domain 'claude.ai'\n",
+                "\tlist domain 'claude.ai'\n\tlist domain 'shared.example.com'\n",
+            )
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            rc, out, err = sb.run_opensplit("update-geo --force")
+            self.assertEqual(rc, 0, f"update-geo failed:\n{out}\n{err}")
+
+            dns_conf = sb.dnsmasq_dir / "91-opensplit-dns.conf"
+            self.assertTrue(dns_conf.is_file())
+            conf_text = dns_conf.read_text(encoding="utf-8")
+
+            # Whitelist mode (default_policy=direct): MUST NOT emit no-resolv
+            self.assertNotIn("no-resolv", conf_text)
+            # Overseas rule still routes to gw_main
+            self.assertRegex(conf_text, r"server=/[^\n]*openai\.com[^\n]*/10\.10\.10\.2#53")
+            # Priority 10 (cn_direct) owns shared.example.com -> routed to direct (#), NOT gw_main!
+            self.assertRegex(conf_text, r"server=/[^\n]*shared\.example\.com[^\n]*/#")
+            self.assertNotRegex(conf_text, r"server=/[^\n]*shared\.example\.com[^\n]*/10\.10\.10\.2#53")
+
+    def test_dns_split_external_server_ip_rule_and_failover(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace(
+                "\toption dnsmasq_conf_dir 'auto'\n",
+                "\toption dnsmasq_conf_dir 'auto'\n\toption dns_split '1'\n\tlist direct_dns '223.5.5.5'\n",
+            )
+            uci_txt = uci_txt.replace(
+                "\toption ipv4 '10.10.10.2'\n",
+                "\toption ipv4 '10.10.10.2'\n\toption dns_server '8.8.8.8#53'\n",
+            )
+            uci_txt = uci_txt.replace(
+                "\toption ipv4 '10.10.20.2'\n",
+                "\toption ipv4 '10.10.20.2'\n\toption dns_server '10.10.20.2#1053'\n",
+            )
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            rc, out, err = sb.run_opensplit("update-geo --force")
+            self.assertEqual(rc, 0, f"update-geo failed:\n{out}\n{err}")
+
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            # External DNS 8.8.8.8 on gw_main MUST install iif lo rule in pref 850..899
+            log_text = "\n".join(sb.read_mock_log())
+            self.assertRegex(
+                log_text,
+                r"ip -4 rule add .*iif lo .*to 8\.8\.8\.8.*lookup 201.*pref 8[5-9][0-9]",
+            )
+
+            dns_conf = sb.dnsmasq_dir / "91-opensplit-dns.conf"
+            conf_text = dns_conf.read_text(encoding="utf-8")
+            self.assertIn("no-resolv", conf_text)
+            self.assertIn("server=8.8.8.8#53", conf_text)
+            self.assertIn("/223.5.5.5#53", conf_text)
+
+            # Failover gw_main v4 -> down: deletes 8.8.8.8 rule and switches DNS to gw_backup (10.10.20.2#1053)
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("apply-failover gw_main v4 down")
+            self.assertEqual(rc, 0, f"failover gw_main v4 down failed:\n{out}\n{err}")
+            fo_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(fo_log, r"ip -4 rule del .*iif lo .*to 8\.8\.8\.8.*lookup 201")
+
+            conf_fo1 = dns_conf.read_text(encoding="utf-8")
+            self.assertIn("no-resolv", conf_fo1)
+            self.assertIn("server=10.10.20.2#1053", conf_fo1)
+            self.assertNotIn("server=8.8.8.8#53", conf_fo1)
+
+            # Failover all remaining gateway stacks -> down: removes no-resolv and falls back to direct WAN
+            for cmd in (
+                "apply-failover gw_main v6 down",
+                "apply-failover gw_backup v4 down",
+                "apply-failover gw_backup v6 down",
+            ):
+                rc, out, err = sb.run_opensplit(cmd)
+                self.assertEqual(rc, 0, f"{cmd} failed:\n{out}\n{err}")
+
+            conf_fo2 = dns_conf.read_text(encoding="utf-8")
+            self.assertNotIn("no-resolv", conf_fo2)
+            self.assertNotIn("server=8.8.8.8#53", conf_fo2)
+            self.assertNotIn("server=10.10.20.2#1053", conf_fo2)
+
+            # Recover gw_main v4 -> up: restores pref 850 rule and server=8.8.8.8#53
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("apply-failover gw_main v4 up")
+            self.assertEqual(rc, 0, f"failback gw_main v4 up failed:\n{out}\n{err}")
+            rec_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(rec_log, r"ip -4 rule add .*iif lo .*to 8\.8\.8\.8.*lookup 201.*pref 8[5-9][0-9]")
+
+            conf_rec = dns_conf.read_text(encoding="utf-8")
+            self.assertIn("no-resolv", conf_rec)
+            self.assertIn("server=8.8.8.8#53", conf_rec)
+
+    def test_dns_split_disabled_and_works_without_nftset(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # Even when dnsmasq lacks nftset, 91-opensplit-dns.conf MUST still work!
+            rc, out, err = sb.run_opensplit(
+                "update-geo --force",
+                env_overrides={"MOCK_DNSMASQ_NO_NFTSET": "1"},
+            )
+            self.assertEqual(rc, 0, f"update-geo without nftset failed:\n{out}\n{err}")
+            self.assertFalse((sb.dnsmasq_dir / "90-opensplit-geosite.conf").exists())
+            dns_conf = sb.dnsmasq_dir / "91-opensplit-dns.conf"
+            self.assertTrue(dns_conf.is_file(), "91-opensplit-dns.conf should work even without dnsmasq nftset")
+
+            # Disable dns_split -> 91-opensplit-dns.conf must be removed
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace("\toption dnsmasq_conf_dir 'auto'\n", "\toption dnsmasq_conf_dir 'auto'\n\toption dns_split '0'\n")
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            rc, out, err = sb.run_opensplit("reload")
+            self.assertEqual(rc, 0, f"reload with dns_split=0 failed:\n{out}\n{err}")
+            self.assertFalse(dns_conf.exists(), "91-opensplit-dns.conf should be removed when dns_split=0")
+
 
 if __name__ == "__main__":
     unittest.main()

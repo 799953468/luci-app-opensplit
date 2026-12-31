@@ -36,6 +36,53 @@ _WD_STOP=0
 _WD_RELOAD=0
 _WD_STATE_FILE=""
 _WD_STARTED_AT=""
+_WD_STATE_LOADED=0
+_WD_LAST_ACCT_TS=0
+_WD_NEXT_DUE_TS=0
+_WD_LAST_CFG_TS=0
+_WD_LAST_NSS_TS=0
+_WD_LAST_PD_TS=0
+_WD_CACHED_NSS_JSON=""
+_WD_CACHED_PD_JSON=""
+_WD_CACHED_DNS_JSON=""
+_WD_CACHED_SVC_ENABLED=""
+_WD_ACCT_POLL_INTERVAL="${OPENSPLIT_ACCT_POLL_INTERVAL:-30}"
+_WD_CFG_REFRESH_INTERVAL="${OPENSPLIT_CFG_REFRESH_INTERVAL:-60}"
+_WD_NSS_REFRESH_INTERVAL="${OPENSPLIT_NSS_REFRESH_INTERVAL:-60}"
+
+_wd_cfg_stamp_file() {
+	printf '%s/.wd_cfg_stamp\n' "$OPENSPLIT_STATE_DIR"
+}
+
+_wd_mark_cfg_synced() {
+	ensure_dir "$OPENSPLIT_STATE_DIR"
+	: > "$(_wd_cfg_stamp_file)" 2>/dev/null || true
+}
+
+_wd_cfg_changed() {
+	_stamp="$(_wd_cfg_stamp_file)"
+	if [ ! -e "$_stamp" ]; then
+		return 0
+	fi
+	if [ -e "${OPENSPLIT_UCI_CONF_DIR}/opensplit" ] && [ "${OPENSPLIT_UCI_CONF_DIR}/opensplit" -nt "$_stamp" ]; then
+		return 0
+	fi
+	if [ -e "${OPENSPLIT_STATE_DIR}/runtime.env" ] && [ "${OPENSPLIT_STATE_DIR}/runtime.env" -nt "$_stamp" ]; then
+		return 0
+	fi
+	return 1
+}
+
+_wd_invalidate_caches() {
+	_WD_LAST_CFG_TS=0
+	_WD_LAST_NSS_TS=0
+	_WD_LAST_PD_TS=0
+	_WD_CACHED_NSS_JSON=""
+	_WD_CACHED_PD_JSON=""
+	_WD_CACHED_DNS_JSON=""
+	_WD_CACHED_SVC_ENABLED=""
+	_WD_NEXT_DUE_TS=0
+}
 
 # ------------------------------------------------------------------------------
 # Monotonic / Wall-Clock Millisecond Timer
@@ -494,7 +541,10 @@ wd_probe_stack() {
 	_ctype="$(gw_var "$_gw" CHECK_TYPE)"
 	[ -n "$_ctype" ] || _ctype="tcp"
 	_dev="$(gw_var "$_gw" IFACE_DEV)"
-	_timeout="$(uci_get_option opensplit "$_gw" check_timeout 3)"
+	_timeout="$(gw_var "$_gw" CHECK_TIMEOUT)"
+	if [ -z "$_timeout" ]; then
+		_timeout="$(uci_get_option opensplit "$_gw" check_timeout 3)"
+	fi
 	is_valid_uint "$_timeout" && [ "$_timeout" -ge 1 ] || _timeout=3
 
 	if [ "$_fam" = "v4" ]; then
@@ -618,6 +668,9 @@ _wd_execute_transition() {
 			nss_defunct_gateway "$_fam" "$_gw_mark" "$OPENSPLIT_MARK_MASK" || true
 		fi
 	fi
+	if command -v geo_generate_dns_conf >/dev/null 2>&1; then
+		geo_generate_dns_conf 1 || true
+	fi
 	return 0
 }
 
@@ -634,8 +687,48 @@ wd_run_cycle() {
 	_mode="${1:-once}"
 	_now="$(now_epoch)"
 
-	route_load_gateways
-	_wd_load_state
+	# Fast idle path for daemon 1-second tick loop:
+	# Skip heavy UCI/neighbor loading until a gateway probe is actually due or config changed.
+	_cfg_dirty=0
+	if [ "$_mode" = "tick" ]; then
+		if [ "${OPENSPLIT_GATEWAYS_LOADED:-0}" != "1" ] || [ "$_WD_STATE_LOADED" != "1" ]; then
+			_cfg_dirty=1
+		elif _wd_cfg_changed; then
+			_cfg_dirty=1
+			_wd_invalidate_caches
+		fi
+
+		if [ "$_cfg_dirty" = "0" ] && [ "$_WD_NEXT_DUE_TS" -gt 0 ] && [ "$_now" -lt "$_WD_NEXT_DUE_TS" ]; then
+			if [ $((_now - ${_WD_LAST_ACCT_TS:-0})) -ge "$_WD_ACCT_POLL_INTERVAL" ]; then
+				nft_poll_conntrack_acct_only || true
+				_WD_LAST_ACCT_TS="$_now"
+			fi
+			return 0
+		fi
+	else
+		_cfg_dirty=1
+	fi
+
+	# Refresh gateway config on non-tick runs, config changes, unresolved auto-v6, or periodic 60s sync
+	_need_cfg_load="$_cfg_dirty"
+	if [ "$_need_cfg_load" = "0" ]; then
+		if [ $((_now - ${_WD_LAST_CFG_TS:-0})) -ge "$_WD_CFG_REFRESH_INTERVAL" ]; then
+			_need_cfg_load=1
+		fi
+	fi
+
+	if [ "$_need_cfg_load" = "1" ]; then
+		route_load_gateways
+		_WD_LAST_CFG_TS="$_now"
+		_WD_CACHED_SVC_ENABLED="$(uci_get_bool opensplit main enabled 0)"
+		_WD_CACHED_DNS_JSON=""
+		_wd_mark_cfg_synced
+	fi
+
+	if [ "$_mode" != "tick" ] || [ "$_WD_STATE_LOADED" != "1" ]; then
+		_wd_load_state
+		_WD_STATE_LOADED=1
+	fi
 
 	# If any enabled gateway with ipv6='auto' is still unresolved and due for a probe,
 	# attempt an active ARP/NDP lookup to discover newly online gateways.
@@ -646,7 +739,7 @@ wd_run_cycle() {
 				_need_auto_v6_probe=1
 				break
 			fi
-			_interval="$(uci_get_option opensplit "$_gw" check_interval 10)"
+			_interval="$(gw_var "$_gw" CHECK_INTERVAL)"
 			is_valid_uint "$_interval" && [ "$_interval" -ge 2 ] || _interval=10
 			_lc4="$(_wd_var_get "$_gw" v4 LAST_CHECK 0)"
 			_lc6="$(_wd_var_get "$_gw" v6 LAST_CHECK 0)"
@@ -660,43 +753,58 @@ wd_run_cycle() {
 	done
 	if [ "$_need_auto_v6_probe" = "1" ]; then
 		route_load_gateways 1
+		_WD_LAST_CFG_TS="$_now"
 	fi
 
 	# Detect auto-resolved IPv6 appearing or changing vs runtime.env and sync routes/nftables
 	_auto_v6_updated=0
-	for _gw in $GW_ENABLED_IDS; do
-		if [ "$(gw_var "$_gw" IPV6_AUTO)" = "1" ]; then
-			_cur_v6="$(gw_var "$_gw" IPV6)"
-			_prev_v6="$(route_get_applied_gw_ipv6 "$_gw")"
-			if [ -n "$_cur_v6" ] && [ "$_cur_v6" != "$_prev_v6" ]; then
-				log_info "Gateway '${_gw}' auto-resolved IPv6 updated ('${_prev_v6:-none}' -> '${_cur_v6}'); syncing IPv6 route and nftables"
-				_install_gw_default_route "$_gw" v6 || true
-				_install_gw_probe_rule "$_gw" v6 || true
-				if [ "$(route_get_gw_status "$_gw" v6)" = "up" ]; then
-					route_enable_gateway_family "$_gw" v6 || true
+	if [ "$_need_cfg_load" = "1" ] || [ "$_need_auto_v6_probe" = "1" ]; then
+		for _gw in $GW_ENABLED_IDS; do
+			if [ "$(gw_var "$_gw" IPV6_AUTO)" = "1" ]; then
+				_cur_v6="$(gw_var "$_gw" IPV6)"
+				_prev_v6="$(route_get_applied_gw_ipv6 "$_gw")"
+				if [ -n "$_cur_v6" ] && [ "$_cur_v6" != "$_prev_v6" ]; then
+					log_info "Gateway '${_gw}' auto-resolved IPv6 updated ('${_prev_v6:-none}' -> '${_cur_v6}'); syncing IPv6 route and nftables"
+					_install_gw_default_route "$_gw" v6 || true
+					_install_gw_probe_rule "$_gw" v6 || true
+					if [ "$(route_get_gw_status "$_gw" v6)" = "up" ]; then
+						route_enable_gateway_family "$_gw" v6 || true
+					fi
+					_auto_v6_updated=1
 				fi
-				_auto_v6_updated=1
 			fi
-		fi
-	done
+		done
+	fi
 	if [ "$_auto_v6_updated" = "1" ]; then
 		route_write_runtime_env
+		_wd_mark_cfg_synced
+		_WD_CACHED_DNS_JSON=""
+		_WD_LAST_NSS_TS=0
 		if nft_table_exists; then
 			nft_apply_full || true
+		fi
+		if command -v geo_generate_dns_conf >/dev/null 2>&1; then
+			geo_generate_dns_conf 1 || true
 		fi
 	fi
 
 	_any_transition=0
 	_probed_any=0
 	_transition_list=""
+	_min_next_due=0
 
 	for _gw in $GW_ENABLED_IDS; do
 		_v4="$(gw_var "$_gw" IPV4)"
 		_v6="$(gw_var "$_gw" IPV6)"
-		_interval="$(uci_get_option opensplit "$_gw" check_interval 10)"
-		_fail_thr="$(uci_get_option opensplit "$_gw" fail_threshold 3)"
-		_rec_thr="$(uci_get_option opensplit "$_gw" recover_threshold 2)"
-		_indep="$(uci_get_bool opensplit "$_gw" ipv6_failover_independent 1)"
+		_interval="$(gw_var "$_gw" CHECK_INTERVAL)"
+		_fail_thr="$(gw_var "$_gw" FAIL_THRESHOLD)"
+		_rec_thr="$(gw_var "$_gw" RECOVER_THRESHOLD)"
+		_indep="$(gw_var "$_gw" IPV6_FAILOVER_INDEP)"
+
+		if [ -z "$_interval" ]; then _interval="$(uci_get_option opensplit "$_gw" check_interval 10)"; fi
+		if [ -z "$_fail_thr" ]; then _fail_thr="$(uci_get_option opensplit "$_gw" fail_threshold 3)"; fi
+		if [ -z "$_rec_thr" ]; then _rec_thr="$(uci_get_option opensplit "$_gw" recover_threshold 2)"; fi
+		if [ -z "$_indep" ]; then _indep="$(uci_get_bool opensplit "$_gw" ipv6_failover_independent 1)"; fi
 
 		is_valid_uint "$_interval" && [ "$_interval" -ge 2 ] || _interval=10
 		is_valid_uint "$_fail_thr" && [ "$_fail_thr" -ge 1 ] || _fail_thr=3
@@ -709,6 +817,10 @@ wd_run_cycle() {
 			_lc="$_lc4"
 			[ "$_lc6" -gt "$_lc" ] && _lc="$_lc6"
 			if [ "$_lc" -gt 0 ] && [ $((_now - _lc)) -lt "$_interval" ]; then
+				_gw_next=$((_lc + _interval))
+				if [ "$_min_next_due" -eq 0 ] || [ "$_gw_next" -lt "$_min_next_due" ]; then
+					_min_next_due="$_gw_next"
+				fi
 				continue
 			fi
 		fi
@@ -825,7 +937,9 @@ wd_run_cycle() {
 			fi
 
 			_wd_var_set "$_gw" "$_fam" STATUS "$_new"
-			route_set_gw_status "$_gw" "$_fam" "$_new"
+			if [ "$_new" != "$_old" ] || [ ! -f "${OPENSPLIT_STATE_DIR}/gw_status.${_gw}.${_fam}" ]; then
+				route_set_gw_status "$_gw" "$_fam" "$_new"
+			fi
 
 			if [ "$_new" != "$_old" ]; then
 				_wd_var_set "$_gw" "$_fam" LAST_CHANGE "$_now"
@@ -839,20 +953,40 @@ wd_run_cycle() {
 "
 			fi
 		done
+
+		_gw_next=$((_now + _interval))
+		if [ "$_min_next_due" -eq 0 ] || [ "$_gw_next" -lt "$_min_next_due" ]; then
+			_min_next_due="$_gw_next"
+		fi
 	done
 
-	# In daemon tick mode, avoid rewriting state.json if no gateway interval elapsed
+	if [ "$_min_next_due" -gt 0 ]; then
+		_WD_NEXT_DUE_TS="$_min_next_due"
+	else
+		_WD_NEXT_DUE_TS=$((_now + 10))
+	fi
+
+	# In daemon tick mode, avoid rewriting state.json if no gateway interval elapsed,
+	# but still snapshot conntrack accounting periodically so short-lived flows are captured.
 	if [ "$_mode" = "tick" ] && [ "$_probed_any" = "0" ]; then
+		if [ $((_now - ${_WD_LAST_ACCT_TS:-0})) -ge "$_WD_ACCT_POLL_INTERVAL" ]; then
+			nft_poll_conntrack_acct_only || true
+			_WD_LAST_ACCT_TS="$_now"
+		fi
 		return 0
 	fi
 
 	# Persist watchdog.state BEFORE calling core_apply_failover so core_write_state_json
 	# sees the latest latency/counters immediately.
-	_wd_save_state
+	if [ "$_any_transition" = "1" ]; then
+		_wd_save_state
+	fi
 
 	# Execute failover/failback hooks after all gw_status files are updated
 	# so chained fallback_gateway resolution sees the consistent state!
 	if [ -n "$_transition_list" ]; then
+		_WD_CACHED_DNS_JSON=""
+		_WD_LAST_NSS_TS=0
 		printf '%s' "$_transition_list" | while IFS=':' read -r _tgw _tfam _tnew; do
 			[ -n "$_tgw" ] || continue
 			_eff="$(route_resolve_effective_gateway "$_tgw" "$_tfam")"
@@ -881,11 +1015,16 @@ wd_run_cycle() {
 	# If a downstream fallback target changed without a direct transition on the upstream gw,
 	# nft_apply_failover already rebuilt all mark_gw_* chains on transition; ensure synced if needed.
 	if [ "$_eff_changed" = "1" ] && [ "$_any_transition" = "0" ]; then
+		_WD_CACHED_DNS_JSON=""
 		nft_apply_failover || true
 	fi
 
 	_wd_save_state
-	wd_write_state_json
+	if [ "$_mode" = "tick" ] && [ "$_any_transition" = "0" ] && [ "$_eff_changed" = "0" ] && [ "$_auto_v6_updated" = "0" ]; then
+		wd_write_state_json 0
+	else
+		wd_write_state_json 1
+	fi
 	return 0
 }
 
@@ -923,9 +1062,13 @@ _wd_gateway_aggregate_status() {
 }
 
 wd_write_state_json() {
+	_force_full="${1:-1}"
 	ensure_dir "$OPENSPLIT_STATE_DIR"
 	_now="$(now_epoch)"
-	_svc_enabled="$(uci_get_bool opensplit main enabled 0)"
+	if [ "$_force_full" = "1" ] || [ -z "$_WD_CACHED_SVC_ENABLED" ]; then
+		_WD_CACHED_SVC_ENABLED="$(uci_get_bool opensplit main enabled 0)"
+	fi
+	_svc_enabled="$_WD_CACHED_SVC_ENABLED"
 	_def_pol="$OPENSPLIT_DEFAULT_POLICY"
 
 	# Determine active_default_policy
@@ -947,20 +1090,58 @@ wd_write_state_json() {
 		[ -n "$_pf" ] && _pid="$_pf"
 	fi
 
-	# Collect NSS, Geo, IPv6 PD prefixes, and nft counters
-	_nss_json="$(nss_get_summary_json)"
+	# Collect NSS summary (full audit periodically; lightweight hw_offload_flows update in between)
+	if [ "$_force_full" = "0" ] && [ -n "$_WD_CACHED_NSS_JSON" ] && [ $((_now - ${_WD_LAST_NSS_TS:-0})) -lt "$_WD_NSS_REFRESH_INTERVAL" ]; then
+		if command -v nss_refresh_summary_hw_flows >/dev/null 2>&1; then
+			_WD_CACHED_NSS_JSON="$(nss_refresh_summary_hw_flows "$_WD_CACHED_NSS_JSON")"
+		fi
+		_nss_json="$_WD_CACHED_NSS_JSON"
+	else
+		_nss_json="$(nss_get_summary_json)"
+		_WD_CACHED_NSS_JSON="$_nss_json"
+		_WD_LAST_NSS_TS="$_now"
+	fi
+
+	# Collect Geo metadata (uses mtime-validated meta.json cache inside geo.sh)
 	if command -v geo_get_meta_json >/dev/null 2>&1; then
 		_geo_json="$(geo_get_meta_json)"
 	else
 		_geo_json='{"last_updated":0,"mirror":"jsdelivr","dnsmasq_nftset_supported":false,"sets":{}}'
 	fi
-	_stats_json="$(nft_get_counters_json)"
 
-	_pd_json=""
-	for _pfx in $(route_collect_lan_ipv6_prefixes); do
-		[ -n "$_pfx" ] || continue
-		_pd_json="${_pd_json}${_pd_json:+,}$(json_str "$_pfx")"
-	done
+	# Collect DNS split-routing summary (keeps schema identical to core_write_state_json)
+	if [ "$_force_full" = "0" ] && [ -n "$_WD_CACHED_DNS_JSON" ]; then
+		_dns_json="$_WD_CACHED_DNS_JSON"
+	elif command -v geo_get_dns_summary_json >/dev/null 2>&1; then
+		_dns_json="$(geo_get_dns_summary_json)"
+		_WD_CACHED_DNS_JSON="$_dns_json"
+	else
+		_dns_json='{"enabled":false,"default_mode":"direct","default_gateway":"","default_server":"","direct_servers":[],"conf_file":""}'
+		_WD_CACHED_DNS_JSON="$_dns_json"
+	fi
+
+	# Collect nft counters + periodic conntrack accounting (avoid full conntrack scan every 10s in steady tick)
+	_skip_ct_poll=0
+	if [ "$_force_full" = "0" ] && [ -r "${OPENSPLIT_STATE_DIR}/conntrack_acct.state" ] && [ $((_now - ${_WD_LAST_ACCT_TS:-0})) -lt "$_WD_ACCT_POLL_INTERVAL" ]; then
+		_skip_ct_poll=1
+	fi
+	_stats_json="$(nft_get_counters_json 1 "$_skip_ct_poll")"
+	if [ "$_skip_ct_poll" = "0" ]; then
+		_WD_LAST_ACCT_TS="$_now"
+	fi
+
+	# Collect LAN IPv6 PD prefixes (cached for 60s during steady ticks; hotplug refreshes immediately)
+	if [ "$_force_full" = "0" ] && [ "${_WD_LAST_PD_TS:-0}" -gt 0 ] && [ $((_now - ${_WD_LAST_PD_TS:-0})) -lt "$_WD_CFG_REFRESH_INTERVAL" ]; then
+		_pd_json="$_WD_CACHED_PD_JSON"
+	else
+		_pd_json=""
+		for _pfx in $(route_collect_lan_ipv6_prefixes); do
+			[ -n "$_pfx" ] || continue
+			_pd_json="${_pd_json}${_pd_json:+,}$(json_str "$_pfx")"
+		done
+		_WD_CACHED_PD_JSON="$_pd_json"
+		_WD_LAST_PD_TS="$_now"
+	fi
 
 	{
 		printf '{\n'
@@ -976,6 +1157,7 @@ wd_write_state_json() {
 		printf '  "direct_mark": %s,\n' "$(json_str "$OPENSPLIT_DIRECT_MARK")"
 		printf '  "nss": %s,\n' "$_nss_json"
 		printf '  "geo": %s,\n' "$_geo_json"
+		printf '  "dns": %s,\n' "$_dns_json"
 		printf '  "lan_ipv6_prefixes": [%s],\n' "$_pd_json"
 		printf '  "gateways": {'
 
@@ -1000,6 +1182,7 @@ wd_write_state_json() {
 			_gfwm="$(gw_var "$_gw" FWMARK)"
 			_gprio="$(gw_var "$_gw" PRIORITY)"
 			_gfb="$(gw_var "$_gw" FALLBACK)"
+			_gdns="$(gw_var "$_gw" DNS_SERVER)"
 
 			_v4_cfg=0; [ -n "$_gv4" ] && _v4_cfg=1
 			_v6_cfg=0; [ -n "$_gv6" ] && _v6_cfg=1
@@ -1055,6 +1238,7 @@ wd_write_state_json() {
 			printf '      "ipv6": %s,\n' "$(json_str "$_gv6")"
 			printf '      "ipv6_auto": %s,\n' "$(json_bool "$_gv6_auto")"
 			printf '      "mac": %s,\n' "$(json_str "$_gmac")"
+			printf '      "dns_server": %s,\n' "$(json_str "$_gdns")"
 			printf '      "rt_table": %s,\n' "${_grtab:-0}"
 			printf '      "fwmark": %s,\n' "$(json_str "$_gfwm")"
 			printf '      "priority": %s,\n' "${_gprio:-100}"
@@ -1122,6 +1306,7 @@ wd_run_daemon() {
 	while [ "$_WD_STOP" = "0" ]; do
 		if [ "$_WD_RELOAD" = "1" ]; then
 			_WD_RELOAD=0
+			_wd_invalidate_caches
 			opensplit_load_log_level
 			log_info "Watchdog received SIGHUP; reloading gateway config"
 			wd_run_cycle once || true
@@ -1134,7 +1319,7 @@ wd_run_daemon() {
 		wd_run_cycle tick || true
 	done
 
-	rm -f "${OPENSPLIT_STATE_DIR}/watchdog.pid" 2>/dev/null || true
+	rm -f "${OPENSPLIT_STATE_DIR}/watchdog.pid" "$(_wd_cfg_stamp_file)" 2>/dev/null || true
 	log_info "OpenSplit watchdog stopped cleanly (pid=$$)"
 	return 0
 }

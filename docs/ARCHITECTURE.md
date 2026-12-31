@@ -114,6 +114,7 @@ OpenSplit/
 | `/var/run/opensplit/` | `tmpfs` (RAM) | `state.json`, `opensplit.nft` (last applied ruleset), `runtime.env`, `geo_update.lock`, `watchdog.pid` |
 | `/var/lib/opensplit/geo/` | Persistent or symlinked to `/tmp` | Cached normalized GeoIP (`<tag>.v4`, `<tag>.v6`) and GeoSite (`<tag>.domains`) files + `meta.json` |
 | `<dnsmasq_conf_dir>/90-opensplit-geosite.conf` | `tmpfs` (RAM) | Generated `dnsmasq-full` `nftset=/domain/...` directives |
+| `<dnsmasq_conf_dir>/91-opensplit-dns.conf` | `tmpfs` (RAM) | Generated `dnsmasq` `server=/domain/...` & `no-resolv` DNS gateway split-routing directives (updated atomically on failover/hotplug) |
 
 ### 2.2 Testability & Environment Override Contract
 
@@ -151,6 +152,8 @@ Singleton named section `main`.
 | `auto_update_cron` | `string` | `'30 4 * * 1'` | Cron schedule expression for Geo updates (managed in `/etc/crontabs/root` with `# opensplit-auto-update` tag). |
 | `geosite_timeout` | `string` | `'6h'` | `nftables` set element timeout for `dnsmasq`-populated GeoSite IPs (`30m`, `6h`, `1d`). |
 | `dnsmasq_conf_dir` | `string` | `'auto'` | `'auto'` detects OpenWrt `dhcp.@dnsmasq[0].confdir` (OpenWrt 23.05/24.10 multi-instance safe) falling back to `/tmp/dnsmasq.d`; or explicit directory path. |
+| `dns_split` | `bool` | `'1'` | Enable `dnsmasq` DNS gateway split-routing (`91-opensplit-dns.conf`). Routes domain queries to direct WAN DNS or matching bypass gateway DNS in lockstep with split rules, default policy, and failover state. |
+| `direct_dns` | `list string` | `[]` | Optional explicit direct WAN DNS servers (e.g. `223.5.5.5`, `119.29.29.29`, `[2400:3200::1]#53`). When empty, auto-detects WAN ISP DNS from `/tmp/resolv.conf.d/resolv.conf.auto` / `ubus`. |
 | `nss_mode` | `string` | `'auto'` | Offload stack mode: `'auto'` (recommended; auto-detects `ppe-nss` / `nss-ecm` / `generic`), `'ppe-nss'`, `'nss-ecm'`, `'generic'`, `'off'` (skip NSS checks). |
 | `defunct_on_failover` | `bool` | `'1'` | On gateway failover, flush only stale connections marked with that gateway's `fwmark` (`conntrack -D --mark`; ECM `defunct_all` fallback only if `conntrack` CLI is missing). |
 | `defunct_on_failback` | `bool` | `'0'` | On gateway recovery, keep existing direct connections intact (`0`, gentle failback recommended by `NSS_GUIDE.md`) or force cutover (`1`). |
@@ -171,6 +174,7 @@ Named section (`<gw_id>` MUST match `^[a-z][a-z0-9_]{0,23}$`, e.g., `gw_main`, `
 | `mac` | `macaddr` | `''` | Gateway MAC address for anti-loop in `prerouting`. Strongly recommended for `single-arm` topology; auto-resolved via `ip neigh` if omitted. |
 | `iface` | `string` | `''` | Egress Linux device name (e.g. `lan4`, `lan4.100`, `br-lan`) or UCI interface name. **Required** when `ipv6` is link-local (`fe80::/10`). |
 | `topology` | `string` | `'auto'` | `'auto'` (detects `single-arm` if resolved `iface` is in `lan_ifaces`, else `dedicated`), `'dedicated'`, or `'single-arm'`. |
+| `dns_server` | `string` | `''` (`auto`) | Optional upstream DNS server for domains routed via this gateway. Empty or `'auto'` queries `<gw.ipv4>#53` (or `<gw.ipv6>[%<dev>]#53` when IPv4 is absent/down). Supports custom ports (`10.10.10.2#1053`) or external DNS IPs (`8.8.8.8#53`) routed through this gateway via `ip rule pref 850..899`. |
 | `rt_table` | `uint` | *(auto)* | Linux routing table ID. Auto-allocated sequentially from `201..250` if omitted. Manual values allowed in `200..250` or `300..999` (MUST NOT be `0`, `253`, `254`, `255`). |
 | `fwmark` | `hex` | *(auto)* | Gateway mark inside `mark_mask`. Auto-allocated `0x00010000`, `0x00020000`, ... (`slot << 16`) if omitted. Must be non-zero, unique, != `direct_mark`, and `(fwmark & mark_mask) == fwmark`. |
 | `priority` | `uint` | `'100'` | Lower value = higher priority (determines `ip rule` preference order within `900..999`). |
@@ -288,6 +292,7 @@ ip -6 route replace default via <GW_V6> dev <GW_DEV> table <RT_TABLE>
 |---|---|
 | `0` | Kernel `from all lookup local` |
 | **`800..849`** | **OpenSplit watchdog external probe rules** (`iif lo to <PROBE_IP> lookup <RT_TABLE> pref <800 + slot>`). Installed ONLY when a gateway configures an external probe IP (`target != gw_ip`), allowing the watchdog to probe through the gateway's routing table even while LAN traffic has failed over to direct WAN! |
+| **`850..899`** | **OpenSplit external gateway DNS rules** (`iif lo to <DNS_IP> lookup <RT_TABLE> pref <850 + slot>`). Installed ONLY when `dns_split='1'`, the gateway stack is UP, and `gateway.dns_server` points to an external DNS IP (`dns_ip != gw_ip`); deleted immediately on failover/stop! |
 | **`900..999`** | **OpenSplit LAN PBR rules** (`fwmark <GW_MARK>/0x00ff0000 lookup <RT_TABLE> pref <900 + rank>`). Present ONLY while that gateway's IPv4/IPv6 stack is `up`; deleted immediately on failover! |
 | `1001..2253` | `mwan3` (untouched; OpenSplit unmarked/direct traffic naturally falls through to `mwan3` if installed) |
 | `32766` | Kernel `from all lookup main` |
@@ -309,6 +314,10 @@ table inet opensplit
 flush table inet opensplit
 
 table inet opensplit {
+    # --- Persistent Named Traffic Counters (survive failover chain flushes) ---
+    counter cnt_direct { }
+    counter cnt_gw_main { }
+
     # --- Interface & Topology Sets ---
     set lan_ifaces        { type ifname; elements = { "br-lan" }; }
     set single_arm_ifaces { type ifname; }
@@ -377,21 +386,28 @@ table inet opensplit {
 
     # --- Action Sub-Chains ---
     chain action_direct {
-        ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter accept
+        ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter name "cnt_direct" accept
     }
 
     # Per-gateway action chain (atomically rewritten on failover/failback without touching Geo sets!)
     chain mark_gw_main {
-        meta nfproto ipv4 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter accept
-        meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter accept
+        meta nfproto ipv4 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
+        meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
     }
 
     # Established-connection mark restoration (atomically rewritten on failover/failback!)
     # CRITICAL for openwrt-ppe-nss: nft_flow_route() reads skb->mark (meta mark) in forward
     # chain when offloading to flowtable ft. Restoring ct mark -> meta mark prevents WAN leaks!
     chain restore_marks {
-        meta nfproto ipv4 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter accept
-        meta nfproto ipv6 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter accept
+        meta nfproto ipv4 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
+        meta nfproto ipv6 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
+    }
+
+    # Reply-direction (download) traffic accounting for already-classified connections
+    chain count_reply {
+        ct mark & 0x00ff0000 == 0x00000000 return
+        ct mark & 0x00ff0000 == 0x00fe0000 counter name "cnt_direct" accept
+        ct mark & 0x00ff0000 == 0x00010000 counter name "cnt_gw_main" accept
     }
 
     # Per-device direct bypass chain
@@ -407,6 +423,9 @@ table inet opensplit {
     chain prerouting {
         type filter hook prerouting priority mangle; policy accept;
 
+        # 0. Count reply-direction (download) packets for OpenSplit-classified flows
+        ct direction reply jump count_reply
+
         # 1. Only inspect configured LAN ingress interfaces (WAN & dedicated bypass iface zero-cost accept)
         iifname != @lan_ifaces accept
 
@@ -421,7 +440,7 @@ table inet opensplit {
         ip6 daddr @local_v6 accept
 
         # 4. O(1) Fast-path for already-classified connections
-        ct mark & 0x00ff0000 == 0x00fe0000 counter accept
+        ct mark & 0x00ff0000 == 0x00fe0000 counter name "cnt_direct" accept
         jump restore_marks
 
         # 5. Per-device direct bypass (MAC first for IPv6 privacy extensions)
@@ -454,10 +473,10 @@ When gateway `<gw_id>` transitions state for family `v4` or `v6` (`up` → `down
   ```nft
   flush chain inet opensplit mark_gw_main
   add rule inet opensplit mark_gw_main meta nfproto ipv4 jump action_direct
-  add rule inet opensplit mark_gw_main meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter accept
+  add rule inet opensplit mark_gw_main meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
   flush chain inet opensplit restore_marks
-  add rule inet opensplit restore_marks meta nfproto ipv4 ct mark & 0x00ff0000 == 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter accept
-  add rule inet opensplit restore_marks meta nfproto ipv6 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter accept
+  add rule inet opensplit restore_marks meta nfproto ipv4 ct mark & 0x00ff0000 == 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter name "cnt_direct" accept
+  add rule inet opensplit restore_marks meta nfproto ipv6 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
   ```
 - **Control-plane ordering (strictly enforced to avoid race-condition blackholes)**:
   - **Failover (`up` → `down`)**:

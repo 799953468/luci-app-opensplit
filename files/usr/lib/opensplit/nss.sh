@@ -234,6 +234,7 @@ net.ipv4.conf.all.accept_redirects = 0
 net.ipv6.conf.all.accept_redirects = 0
 net.ipv4.conf.all.rp_filter = 2
 net.ipv4.conf.all.src_valid_mark = 1
+net.netfilter.nf_conntrack_tcp_be_liberal = 1
 "
 	for _dev in $_devs; do
 		if ! is_valid_iface "$_dev"; then
@@ -340,8 +341,130 @@ nss_defunct_gateway() {
 	return 0
 }
 
-# ------------------------------------------------------------------------------
-# 4. check-nss Doctor Audit (ARCHITECTURE.md §7.2 & §10.2)
+# Flush stale proxy-marked conntrack flows (and PPE/NSS offloaded entries) for
+# all enabled bypass_device entries so newly added bypass devices immediately
+# stop routing existing long-lived connections through bypass gateways.
+# Preserves all direct flows and all other LAN devices' connections.
+nss_defunct_bypass_devices() {
+	_mark_mask="${1:-${OPENSPLIT_MARK_MASK:-0x00ff0000}}"
+	_gw_marks=""
+
+	for _gw in ${GW_ENABLED_IDS:-}; do
+		_m="$(gw_var "$_gw" FWMARK 2>/dev/null || true)"
+		if [ -n "$_m" ]; then
+			_gw_marks="${_gw_marks} ${_m}"
+		fi
+	done
+	if [ -z "$_gw_marks" ]; then
+		return 0
+	fi
+
+	if ! command -v conntrack >/dev/null 2>&1; then
+		return 0
+	fi
+
+	_bd_v4=""
+	_bd_v6=""
+	_bd_macs=""
+	for _bd in $(uci_list_sections opensplit bypass_device); do
+		_en="$(uci_get_bool opensplit "$_bd" enabled 1)"
+		[ "$_en" = "1" ] || continue
+
+		_mac="$(uci_get_option opensplit "$_bd" mac "")"
+		if [ -n "$_mac" ] && is_valid_mac "$_mac"; then
+			_bd_macs="${_bd_macs} $(normalize_mac "$_mac")"
+		fi
+
+		_ip4="$(uci_get_option opensplit "$_bd" ipv4 "")"
+		if [ -n "$_ip4" ] && is_valid_ipv4_cidr "$_ip4"; then
+			case "$_ip4" in
+				*/32) _bd_v4="${_bd_v4} ${_ip4%/32}" ;;
+				*/*) ;;
+				*) _bd_v4="${_bd_v4} ${_ip4}" ;;
+			esac
+		fi
+
+		_ip6="$(uci_get_option opensplit "$_bd" ipv6 "")"
+		if [ -n "$_ip6" ] && is_valid_ipv6_cidr "$_ip6"; then
+			case "$_ip6" in
+				*/128) _bd_v6="${_bd_v6} ${_ip6%/128}" ;;
+				*/*) ;;
+				*) _bd_v6="${_bd_v6} ${_ip6}" ;;
+			esac
+		fi
+	done
+
+	# Resolve MAC-configured bypass devices to active LAN IPv4/IPv6 neighbors
+	if [ -n "$_bd_macs" ] && command -v ip >/dev/null 2>&1; then
+		_n4_ips="$(ip -4 neigh show 2>/dev/null | awk -v macs="$_bd_macs" '
+			BEGIN {
+				n = split(macs, arr, " ")
+				for (i = 1; i <= n; i++) {
+					if (arr[i] != "") want[tolower(arr[i])] = 1
+				}
+			}
+			{
+				for (i = 1; i <= NF; i++) {
+					if ($i == "lladdr" && (i + 1) <= NF) {
+						if (tolower($(i + 1)) in want) {
+							print $1
+						}
+						break
+					}
+				}
+			}' || true)"
+		for _x in $_n4_ips; do
+			is_valid_ipv4 "$_x" && _bd_v4="${_bd_v4} ${_x}"
+		done
+
+		_n6_ips="$(ip -6 neigh show 2>/dev/null | awk -v macs="$_bd_macs" '
+			BEGIN {
+				n = split(macs, arr, " ")
+				for (i = 1; i <= n; i++) {
+					if (arr[i] != "") want[tolower(arr[i])] = 1
+				}
+			}
+			{
+				if ($1 ~ /^[Ff][Ee]80:/) next
+				for (i = 1; i <= NF; i++) {
+					if ($i == "lladdr" && (i + 1) <= NF) {
+						if (tolower($(i + 1)) in want) {
+							print $1
+						}
+						break
+					}
+				}
+			}' || true)"
+		for _x in $_n6_ips; do
+			is_valid_ipv6 "$_x" && _bd_v6="${_bd_v6} ${_x}"
+		done
+	fi
+
+	# Deduplicate collected targets
+	_bd_v4="$(printf '%s\n' $_bd_v4 | sort -u)"
+	_bd_v6="$(printf '%s\n' $_bd_v6 | sort -u)"
+
+	if [ -z "$_bd_v4" ] && [ -z "$_bd_v6" ]; then
+		return 0
+	fi
+
+	if [ "$OPENSPLIT_DRY_RUN" = "1" ]; then
+		log_info "[dry-run] Would flush stale proxy conntrack entries for bypass devices"
+		return 0
+	fi
+
+	for _m in $_gw_marks; do
+		for _x in $_bd_v4; do
+			[ -n "$_x" ] || continue
+			conntrack -f ipv4 -D -s "$_x" --mark "${_m}/${_mark_mask}" >/dev/null 2>&1 || true
+		done
+		for _x in $_bd_v6; do
+			[ -n "$_x" ] || continue
+			conntrack -f ipv6 -D -s "$_x" --mark "${_m}/${_mark_mask}" >/dev/null 2>&1 || true
+		done
+	done
+	return 0
+}
 # ------------------------------------------------------------------------------
 
 # Accumulator helpers for check-nss
@@ -394,16 +517,37 @@ _nss_add_check() {
 	fi
 }
 
-# Check if any enabled rule uses geosite or inline domain
+# Check if any enabled rule uses geosite or inline domain (single uci show pass)
 _nss_has_domain_rules() {
-	for _r in $(uci_list_sections opensplit rule); do
-		_en="$(uci_get_bool opensplit "$_r" enabled 1)"
-		[ "$_en" = "1" ] || continue
-		if [ -n "$(uci_get_list opensplit "$_r" geosite)" ] || [ -n "$(uci_get_list opensplit "$_r" domain)" ]; then
-			return 0
-		fi
-	done
-	return 1
+	os_uci -q show opensplit 2>/dev/null | awk '
+		{
+			if (index($0, "opensplit.") != 1) next
+			rest = substr($0, 11)
+			eq = index(rest, "=")
+			if (eq <= 1) next
+			lhs = substr(rest, 1, eq - 1)
+			rhs = substr(rest, eq + 1)
+			gsub(/^[\047"]|[\047"]$/, "", rhs)
+			dot = index(lhs, ".")
+			if (dot == 0) {
+				if (rhs == "rule") is_rule[lhs] = 1
+			} else {
+				sec = substr(lhs, 1, dot - 1)
+				opt = substr(lhs, dot + 1)
+				if (opt == "enabled") {
+					low = tolower(rhs)
+					en[sec] = (low == "1" || low == "true" || low == "yes" || low == "on") ? 1 : 0
+				} else if ((opt == "geosite" || opt == "domain") && rhs != "") {
+					has_dom[sec] = 1
+				}
+			}
+		}
+		END {
+			for (s in is_rule) {
+				if ((!(s in en) || en[s] == 1) && (s in has_dom)) exit 0
+			}
+			exit 1
+		}'
 }
 
 _nss_run_audit() {
@@ -528,7 +672,11 @@ _nss_run_audit() {
 	fi
 
 	# 6. Single-arm sysctls & IPv6 nd-redirect drop check (when single-arm gw active)
-	_sa_devs="$(_nss_collect_single_arm_devs)"
+	if [ "${OPENSPLIT_GATEWAYS_LOADED:-0}" = "1" ]; then
+		_sa_devs="${SINGLE_ARM_DEVS:-}"
+	else
+		_sa_devs="$(_nss_collect_single_arm_devs)"
+	fi
 	if [ -n "$_sa_devs" ]; then
 		_sa_bad=""
 		for _dev in $_sa_devs; do
@@ -547,10 +695,13 @@ _nss_run_audit() {
 			[ "${_svm:-0}" = "1" ] || _sa_bad="${_sa_bad} ${_dev}.src_valid_mark=${_svm:-unset}"
 		done
 
-		# Also verify nd-redirect drop rule if table inet opensplit is loaded
+		# Verify nd-redirect drop rule by listing ONLY chain output (avoids dumping huge GeoIP sets)
 		_nd_ok=1
 		if command -v nft >/dev/null 2>&1; then
-			_os_tbl="$(nft list table inet opensplit 2>/dev/null || true)"
+			_os_tbl="$(nft list chain inet opensplit output 2>/dev/null || true)"
+			if [ -z "$_os_tbl" ]; then
+				_os_tbl="$(nft list table inet opensplit 2>/dev/null || true)"
+			fi
 			if [ -n "$_os_tbl" ]; then
 				if ! printf '%s\n' "$_os_tbl" | grep -q 'nd-redirect'; then
 					_nd_ok=0
@@ -624,6 +775,20 @@ nss_get_summary_json() {
 		"$_NSS_HW_FLOWS" \
 		"$_NSS_WARNINGS_JSON" \
 		"$_NSS_ERRORS_JSON"
+}
+
+# Lightweight refresh of hw_offload_flows inside an existing NSS summary JSON string
+nss_refresh_summary_hw_flows() {
+	_cached_json="$1"
+	_stack="${_NSS_STACK:-}"
+	if [ -z "$_stack" ]; then
+		_stack="$(nss_detect_stack)"
+	fi
+	_hwf="$(nss_get_hw_offload_flows "$_stack")"
+	printf '%s' "$_cached_json" | awk -v hwf="$_hwf" '{
+		sub(/"hw_offload_flows":[0-9]+/, "\"hw_offload_flows\":" hwf)
+		printf "%s", $0
+	}'
 }
 
 # Human-readable check-nss doctor report

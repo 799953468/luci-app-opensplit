@@ -50,6 +50,14 @@ config global 'main'
 	# dnsmasq 配置目录：'auto' 自动识别 OpenWrt 23.05/24.10 实例 confdir
 	option dnsmasq_conf_dir 'auto'
 
+	# DNS gateway split-routing via dnsmasq (91-opensplit-dns.conf, automatic failover)
+	# DNS 网关分流（通过 dnsmasq 91-opensplit-dns.conf 按规则分流域名查询，支持故障切换）
+	option dns_split '1'
+	# Optional direct WAN DNS servers for direct-action domains (leave empty to auto-detect from WAN resolv.conf.auto)
+	# 可选：直连域名使用的上游 DNS（留空则自动从 WAN resolv.conf.auto 获取运营商 DNS）
+	# list direct_dns '223.5.5.5'
+	# list direct_dns '119.29.29.29'
+
 	# Qualcomm hardware offload detection mode: 'auto' | 'ppe-nss' | 'nss-ecm' | 'generic' | 'off'
 	# 高通硬件加速模式：'auto'（自动区分 JuliusBairaktaris/openwrt-ppe-nss 与传统 NSS-ECM）
 	option nss_mode 'auto'
@@ -94,6 +102,10 @@ config gateway 'gw_main'
 	option iface 'lan4'
 	# Optional MAC address (strongly recommended for single-arm topology anti-loop)
 	# option mac '00:e0:4c:68:12:34'
+	# Optional DNS server for domains routed via this gateway (empty/'auto' = gateway IP:53;
+	# supports custom port e.g. '10.10.10.2#1053' or external DNS e.g. '8.8.8.8#53' routed via this gateway)
+	# 可选：经此网关分流的域名使用的 DNS 服务器（留空或 'auto' 默认本网关 53 端口；支持自定义端口或外部 DNS）
+	# option dns_server '10.10.10.2#53'
 	# Topology: 'auto' (auto-detects single-arm if iface is in lan_ifaces) | 'dedicated' | 'single-arm'
 	option topology 'auto'
 	option rt_table '201'

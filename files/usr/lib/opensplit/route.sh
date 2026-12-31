@@ -64,6 +64,7 @@ route_load_globals() {
 	fi
 
 	OPENSPLIT_DEFAULT_POLICY="$(uci_get_option opensplit main default_policy direct)"
+	OPENSPLIT_DNS_SPLIT="$(uci_get_bool opensplit main dns_split 1)"
 
 	# Resolve LAN ingress devices
 	OPENSPLIT_LAN_DEVS=""
@@ -670,8 +671,18 @@ route_load_gateways() {
 		_ctype="$(uci_get_option opensplit "$_gw" check_type tcp)"
 		_ct4="$(uci_get_option opensplit "$_gw" check_target_v4 "")"
 		_ct6="$(uci_get_option opensplit "$_gw" check_target_v6 "")"
+		_cint="$(uci_get_option opensplit "$_gw" check_interval 10)"
+		_fthr="$(uci_get_option opensplit "$_gw" fail_threshold 3)"
+		_rthr="$(uci_get_option opensplit "$_gw" recover_threshold 2)"
+		_cto="$(uci_get_option opensplit "$_gw" check_timeout 3)"
+		_v6ind="$(uci_get_bool opensplit "$_gw" ipv6_failover_independent 1)"
+		_dns_raw="$(uci_get_option opensplit "$_gw" dns_server "")"
 
 		is_valid_uint "$_prio" || _prio=100
+		is_valid_uint "$_cint" && [ "$_cint" -ge 2 ] || _cint=10
+		is_valid_uint "$_fthr" && [ "$_fthr" -ge 1 ] || _fthr=3
+		is_valid_uint "$_rthr" && [ "$_rthr" -ge 1 ] || _rthr=2
+		is_valid_uint "$_cto" && [ "$_cto" -ge 1 ] || _cto=3
 
 		if [ -n "$_ipv4" ] && ! is_valid_ipv4 "$_ipv4"; then
 			log_warn "Gateway $_gw has invalid ipv4 '$_ipv4'; ignoring ipv4"
@@ -823,6 +834,20 @@ route_load_gateways() {
 			done
 		fi
 
+		# Normalize optional per-gateway DNS server (empty or 'auto' uses gateway IP:53)
+		_dns_srv=""
+		case "$_dns_raw" in
+			""|auto|AUTO)
+				_dns_srv=""
+				;;
+			*)
+				_dns_srv="$(normalize_dns_server "$_dns_raw" "$_dev" 2>/dev/null || true)"
+				if [ -z "$_dns_srv" ]; then
+					log_warn "Gateway $_gw has invalid dns_server '$_dns_raw'; falling back to auto"
+				fi
+				;;
+		esac
+
 		# Store per-gateway variables dynamically (GW_<id>_* are safe because _gw matches ^[a-z][a-z0-9_]{0,23}$)
 		eval "GW_${_gw}_NAME=\$_name"
 		eval "GW_${_gw}_ENABLED=\$_enabled"
@@ -841,6 +866,12 @@ route_load_gateways() {
 		eval "GW_${_gw}_CHECK_TYPE=\$_ctype"
 		eval "GW_${_gw}_CHECK_TARGET_V4=\$_ct4"
 		eval "GW_${_gw}_CHECK_TARGET_V6=\$_ct6"
+		eval "GW_${_gw}_CHECK_INTERVAL=\$_cint"
+		eval "GW_${_gw}_FAIL_THRESHOLD=\$_fthr"
+		eval "GW_${_gw}_RECOVER_THRESHOLD=\$_rthr"
+		eval "GW_${_gw}_CHECK_TIMEOUT=\$_cto"
+		eval "GW_${_gw}_IPV6_FAILOVER_INDEP=\$_v6ind"
+		eval "GW_${_gw}_DNS_SERVER=\$_dns_srv"
 
 		if [ "$_enabled" = "1" ]; then
 			_prio_list="${_prio_list}$(printf '%06d %04d %s\n' "$_prio" "$_order" "$_gw")
@@ -868,6 +899,15 @@ route_load_gateways() {
 			_rank=$((_rank + 1))
 		done
 	fi
+	OPENSPLIT_GATEWAYS_LOADED=1
+}
+
+# Reuse already-loaded gateway metadata in the current shell process when available
+route_ensure_gateways_loaded() {
+	if [ "${OPENSPLIT_GATEWAYS_LOADED:-0}" = "1" ]; then
+		return 0
+	fi
+	route_load_gateways "$@"
 }
 
 # Helper to read a gateway variable cleanly: gw_var <gw_id> <FIELD>
@@ -901,6 +941,7 @@ route_write_runtime_env() {
 			printf 'GW_%s_PRIORITY="%s"\n' "$_gw" "$(gw_var "$_gw" PRIORITY)"
 			printf 'GW_%s_RULE_PRIO="%s"\n' "$_gw" "$(gw_var "$_gw" RULE_PRIO)"
 			printf 'GW_%s_FALLBACK="%s"\n' "$_gw" "$(gw_var "$_gw" FALLBACK)"
+			printf 'GW_%s_DNS_SERVER="%s"\n' "$_gw" "$(gw_var "$_gw" DNS_SERVER)"
 		done
 	} | atomic_write_stdin "${OPENSPLIT_STATE_DIR}/runtime.env"
 }
@@ -1037,6 +1078,9 @@ route_enable_gateway_family() {
 		log_error "Failed to add ip ${_ip_flag} rule fwmark ${_fwm}/${OPENSPLIT_MARK_MASK} lookup ${_rtab} pref ${_rprio}"
 		return 1
 	}
+
+	# Install optional external DNS server policy route (pref 850..899, iif lo)
+	_install_gw_dns_rule "$_gw" "$_fam" || true
 	return 0
 }
 
@@ -1052,6 +1096,7 @@ route_disable_gateway_family() {
 	[ "$_fam" = "v6" ] && _ip_flag="-6"
 
 	_run_ip "$_ip_flag" rule del fwmark "${_fwm}/${OPENSPLIT_MARK_MASK}" lookup "$_rtab" 2>/dev/null || true
+	_remove_gw_dns_rule "$_gw" "$_fam" || true
 	return 0
 }
 
@@ -1098,13 +1143,83 @@ _install_gw_probe_rule() {
 	fi
 }
 
-# Clean all OpenSplit-owned ip rules in prefs 800..849 and 900..999
+# Extract external DNS server IP for a gateway & family (returns empty if auto,
+# invalid, loopback, or same IP as the directly-connected gateway next-hop).
+route_extract_external_dns_ip() {
+	_gw="$1"
+	_fam="$2"
+	_dns_srv="$(gw_var "$_gw" DNS_SERVER)"
+	[ -n "$_dns_srv" ] || return 0
+
+	_dns_ip="$(dns_server_extract_ip "$_dns_srv" "$(gw_var "$_gw" IFACE_DEV)" 2>/dev/null || true)"
+	[ -n "$_dns_ip" ] || return 0
+
+	_dns_fam="$(dns_server_family "$_dns_srv" "$(gw_var "$_gw" IFACE_DEV)" 2>/dev/null || true)"
+	[ "$_dns_fam" = "$_fam" ] || return 0
+
+	# Ignore loopback / unspecified
+	case "$_dns_ip" in
+		127.*|0.0.0.0|::|::1) return 0 ;;
+	esac
+
+	if [ "$_fam" = "v4" ]; then
+		_gw_ip="$(gw_var "$_gw" IPV4)"
+	else
+		_gw_ip="$(gw_var "$_gw" IPV6)"
+	fi
+	[ -n "$_gw_ip" ] || return 0
+
+	if [ "$_dns_ip" != "$_gw_ip" ]; then
+		printf '%s\n' "$_dns_ip"
+	fi
+}
+
+# Install router-originated DNS policy route (pref 850..899, iif lo to <dns_ip> lookup <rt_table>)
+# Used when a gateway's dns_server points to an external DNS IP (e.g. 8.8.8.8) rather than gw.ipv4/v6.
+_install_gw_dns_rule() {
+	_gw="$1"
+	_fam="$2"
+	[ "${OPENSPLIT_DNS_SPLIT:-1}" = "1" ] || return 0
+
+	_dns_ip="$(route_extract_external_dns_ip "$_gw" "$_fam")"
+	[ -n "$_dns_ip" ] || return 0
+
+	_rtab="$(gw_var "$_gw" RT_TABLE)"
+	_slot="$(gw_var "$_gw" SLOT)"
+	_pref=$((850 + _slot - 1))
+	if [ "$_pref" -gt 899 ]; then
+		_pref=899
+	fi
+
+	_flag="-4"
+	[ "$_fam" = "v6" ] && _flag="-6"
+
+	_run_ip "$_flag" rule del iif lo to "$_dns_ip" lookup "$_rtab" 2>/dev/null || true
+	_run_ip "$_flag" rule add iif lo to "$_dns_ip" lookup "$_rtab" pref "$_pref" 2>/dev/null || \
+		log_warn "Failed to install external DNS rule (${_flag} iif lo to ${_dns_ip} lookup ${_rtab} pref ${_pref})"
+}
+
+_remove_gw_dns_rule() {
+	_gw="$1"
+	_fam="$2"
+
+	_dns_ip="$(route_extract_external_dns_ip "$_gw" "$_fam")"
+	[ -n "$_dns_ip" ] || return 0
+
+	_rtab="$(gw_var "$_gw" RT_TABLE)"
+	_flag="-4"
+	[ "$_fam" = "v6" ] && _flag="-6"
+
+	_run_ip "$_flag" rule del iif lo to "$_dns_ip" lookup "$_rtab" 2>/dev/null || true
+}
+
+# Clean all OpenSplit-owned ip rules in prefs 800..899 (probes & external DNS) and 900..999 (LAN PBR)
 route_clean_rules() {
 	for _flag in -4 -6; do
 		_prefs="$(ip "$_flag" rule show 2>/dev/null | awk -F: '
 			{
 				p = $1 + 0
-				if ((p >= 800 && p <= 849) || (p >= 900 && p <= 999)) {
+				if ((p >= 800 && p <= 899) || (p >= 900 && p <= 999)) {
 					print p
 				}
 			}' | sort -u)"

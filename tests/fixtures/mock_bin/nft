@@ -67,6 +67,44 @@ EOF
 EOF
                 exit 0
                 ;;
+            *"list counters table inet opensplit"*)
+                if [ -n "${OPENSPLIT_MOCK_NFT_TABLE:-}" ] && [ -f "$OPENSPLIT_MOCK_NFT_TABLE" ]; then
+                    exit 0
+                fi
+                if [ -n "${OPENSPLIT_MOCK_NFT_DIR:-}" ] && [ ! -f "${OPENSPLIT_MOCK_NFT_DIR}/.table_loaded" ] && [ "${MOCK_NFT_FORCE_LOADED:-0}" != "1" ]; then
+                    echo "Error: No such file or directory" >&2
+                    exit 1
+                fi
+                cat <<'EOF'
+table inet opensplit {
+	counter cnt_direct {
+		packets 1200 bytes 980000
+	}
+	counter cnt_gw_main {
+		packets 400 bytes 480000
+	}
+}
+EOF
+                exit 0
+                ;;
+            *"list chain inet opensplit output"*)
+                if [ -n "${OPENSPLIT_MOCK_NFT_TABLE:-}" ] && [ -f "$OPENSPLIT_MOCK_NFT_TABLE" ]; then
+                    exit 0
+                fi
+                if [ -n "${OPENSPLIT_MOCK_NFT_DIR:-}" ] && [ ! -f "${OPENSPLIT_MOCK_NFT_DIR}/.table_loaded" ] && [ "${MOCK_NFT_FORCE_LOADED:-0}" != "1" ]; then
+                    echo "Error: No such file or directory" >&2
+                    exit 1
+                fi
+                cat <<'EOF'
+table inet opensplit {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oifname @single_arm_ifaces icmpv6 type nd-redirect counter packets 0 bytes 0 drop
+	}
+}
+EOF
+                exit 0
+                ;;
             *"list table inet opensplit"*)
                 if [ -n "${OPENSPLIT_MOCK_NFT_TABLE:-}" ] && [ -f "$OPENSPLIT_MOCK_NFT_TABLE" ]; then
                     cat "$OPENSPLIT_MOCK_NFT_TABLE"
@@ -78,12 +116,18 @@ EOF
                 fi
                 cat <<'EOF'
 table inet opensplit {
+	counter cnt_direct {
+		packets 1200 bytes 980000
+	}
+	counter cnt_gw_main {
+		packets 400 bytes 480000
+	}
 	chain action_direct {
-		ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter packets 1200 bytes 980000 accept
+		ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter name "cnt_direct" accept
 	}
 	chain mark_gw_main {
-		meta nfproto ipv4 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter packets 350 bytes 420000 accept
-		meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter packets 50 bytes 60000 accept
+		meta nfproto ipv4 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
+		meta nfproto ipv6 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter name "cnt_gw_main" accept
 	}
 	chain output {
 		type filter hook output priority filter; policy accept;

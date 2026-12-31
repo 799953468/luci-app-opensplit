@@ -533,6 +533,132 @@ is_ipv6_link_local() {
 	esac
 }
 
+# Parse and normalize a DNS upstream spec into dnsmasq format: "<ip>[%<dev>]#<port>"
+# Accepts:
+#   - IPv4: "10.10.10.2", "10.10.10.2#53", "10.10.10.2:1053"
+#   - IPv6: "fd00::2", "fd00::2#53", "[fd00::2]:1053", "[fd00::2]#1053",
+#           "fe80::1%lan4", "fe80::1%lan4#53", "[fe80::1%lan4]:53"
+# Optional $2: fallback egress Linux device for link-local IPv6 without %dev.
+normalize_dns_server() {
+	_raw="$1"
+	_def_dev="${2:-}"
+	_raw="$(printf '%s' "$_raw" | tr -d ' \t\r\n')"
+	if [ -z "$_raw" ]; then
+		return 1
+	fi
+
+	_host="$_raw"
+	_port="53"
+	_dev=""
+
+	case "$_host" in
+		\[*\]#*)
+			_port="${_host##*\]#}"
+			_host="${_host#\[}"
+			_host="${_host%%\]#*}"
+			;;
+		\[*\]:*)
+			_port="${_host##*\]:}"
+			_host="${_host#\[}"
+			_host="${_host%%\]:*}"
+			;;
+		\[*\])
+			_host="${_host#\[}"
+			_host="${_host%\]}"
+			;;
+		*#*)
+			_port="${_host##*#}"
+			_host="${_host%#*}"
+			;;
+		*:*)
+			# If only a single colon, treat as IPv4:port; multiple colons = bare IPv6
+			_rest_colon="${_host#*:}"
+			case "$_rest_colon" in
+				*:*) ;;
+				*)
+					_port="$_rest_colon"
+					_host="${_host%%:*}"
+					;;
+			esac
+			;;
+	esac
+
+	# Validate port
+	if ! is_valid_uint "$_port" || [ "$_port" -lt 1 ] || [ "$_port" -gt 65535 ]; then
+		return 1
+	fi
+
+	# Split optional %<dev> zone identifier
+	case "$_host" in
+		*%*)
+			_dev="${_host#*%}"
+			_host="${_host%%\%*}"
+			if ! is_valid_iface "$_dev"; then
+				return 1
+			fi
+			;;
+	esac
+
+	if is_valid_ipv4 "$_host"; then
+		if [ -n "$_dev" ]; then
+			return 1
+		fi
+		printf '%s#%s\n' "$_host" "$_port"
+		return 0
+	fi
+
+	if is_valid_ipv6 "$_host"; then
+		_host="$(printf '%s' "$_host" | tr 'A-F' 'a-f')"
+		if [ -z "$_dev" ] && is_ipv6_link_local "$_host" && [ -n "$_def_dev" ] && is_valid_iface "$_def_dev"; then
+			_dev="$_def_dev"
+		fi
+		if is_ipv6_link_local "$_host" && [ -z "$_dev" ]; then
+			return 1
+		fi
+		if [ -n "$_dev" ]; then
+			printf '%s%%%s#%s\n' "$_host" "$_dev" "$_port"
+		else
+			printf '%s#%s\n' "$_host" "$_port"
+		fi
+		return 0
+	fi
+
+	return 1
+}
+
+is_valid_dns_server() {
+	normalize_dns_server "$1" "${2:-}" >/dev/null 2>&1
+}
+
+# Extract bare IP address (without #port or %dev) from a DNS server spec
+dns_server_extract_ip() {
+	_norm="$(normalize_dns_server "$1" "${2:-}" 2>/dev/null || true)"
+	if [ -z "$_norm" ]; then
+		return 1
+	fi
+	_ip="${_norm%#*}"
+	_ip="${_ip%%\%*}"
+	printf '%s\n' "$_ip"
+	return 0
+}
+
+# Return "v4" or "v6" for a valid DNS server spec
+dns_server_family() {
+	_ip="$(dns_server_extract_ip "$1" "${2:-}" 2>/dev/null || true)"
+	if [ -z "$_ip" ]; then
+		return 1
+	fi
+	if is_valid_ipv4 "$_ip"; then
+		echo "v4"
+		return 0
+	fi
+	if is_valid_ipv6 "$_ip"; then
+		echo "v6"
+		return 0
+	fi
+	return 1
+}
+
 # ------------------------------------------------------------------------------
 # Tag Sanitization (shared between nft.sh and geo.sh, docs/ARCHITECTURE.md §6.1)
 # ------------------------------------------------------------------------------

@@ -1460,3 +1460,55 @@ msgstr "失败：%d"
 #: htdocs/luci-static/resources/view/opensplit/overview.js:181
 msgid "Failovers: %d"
 msgstr "切换：%d"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "DNS Split-Routing"
+msgstr "DNS 网关分流"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Enable DNS Gateway Split-Routing"
+msgstr "启用 DNS 网关分流"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Route dnsmasq domain queries to direct WAN DNS or the matching bypass gateway DNS according to split-routing rules and default policy (with automatic failover)."
+msgstr "根据分流规则与默认策略，自动将 dnsmasq 域名查询分流至直连 WAN DNS 或对应旁路网关 DNS（支持故障自动切换）。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Direct WAN DNS Servers"
+msgstr "直连 WAN DNS 服务器"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Optional upstream DNS servers for direct-routed domains (e.g. 223.5.5.5, 119.29.29.29, or [2400:3200::1]#53). Leave empty to auto-detect WAN ISP DNS from resolv.conf.auto."
+msgstr "可选：用于直连规则域名的上游 DNS 服务器（如 223.5.5.5、119.29.29.29 或 [2400:3200::1]#53）。留空则自动从 WAN resolv.conf.auto 获取运营商 DNS。"
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Must be a valid IPv4 or IPv6 DNS server address with optional port (e.g. 223.5.5.5, 223.5.5.5#53, or [2400:3200::1]#53)."
+msgstr "必须是有效的 IPv4 或 IPv6 DNS 服务器地址，可选端口（如 223.5.5.5、223.5.5.5#53 或 [2400:3200::1]#53）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Gateway DNS Server"
+msgstr "网关 DNS 服务器"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Optional DNS upstream for domains routed via this gateway. Leave empty or set to \"auto\" to query this gateway on port 53 (e.g. 10.10.10.2#53). Supports custom ports (10.10.10.2#1053) or external DNS IPs (8.8.8.8#53) routed through this gateway."
+msgstr "可选：发往此旁路网关的域名所使用的上游 DNS。留空或设为 \"auto\" 自动查询本网关 53 端口（如 10.10.10.2#53）；支持自定义端口（10.10.10.2#1053）或经此网关转发的外部 DNS（如 8.8.8.8#53）。"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Auto (Gateway IP:53)"
+msgstr "自动（网关 IP:53）"
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Must be empty, \"auto\", or a valid IPv4/IPv6 DNS server with optional port (e.g. 10.10.10.2#1053 or 8.8.8.8#53)."
+msgstr "必须留空、填 \"auto\"，或填写有效的 IPv4/IPv6 DNS 服务器及可选端口（如 10.10.10.2#1053 或 8.8.8.8#53）。"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js
+msgid "DNS Split"
+msgstr "DNS 分流"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js
+msgid "DNS Off"
+msgstr "DNS 未启用"
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js
+msgid "DNS Upstream"
+msgstr "DNS 上游分流"

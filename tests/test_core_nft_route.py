@@ -261,6 +261,7 @@ class TestCoreNftRouteNss(unittest.TestCase):
             self.assertIn("accept_redirects = 0", non_comment_sysctl.replace("=", " = ").replace("  ", " "))
             self.assertIn("rp_filter = 2", non_comment_sysctl.replace("=", " = ").replace("  ", " "))
             self.assertIn("src_valid_mark = 1", non_comment_sysctl.replace("=", " = ").replace("  ", " "))
+            self.assertIn("nf_conntrack_tcp_be_liberal = 1", non_comment_sysctl.replace("=", " = ").replace("  ", " "))
             self.assertNotIn("bridge-nf-call", non_comment_sysctl)
 
             # Stop must remove sysctl drop-in and ONLY delete table inet opensplit
@@ -516,6 +517,231 @@ class TestCoreNftRouteNss(unittest.TestCase):
             rc, out, err = sb.run_opensplit("status --json", env_overrides=env_empty)
             self.assertEqual(rc, 0, f"status --json after ipv4 change failed:\n{out}\n{err}")
             self.assertEqual(json.loads(out)["gateways"]["gw_main"]["ipv6"], "")
+
+    # ------------------------------------------------------------------
+    # 7. Bidirectional Traffic Accounting (Named NFT Counters + Conntrack Offload)
+    # ------------------------------------------------------------------
+    def test_traffic_accounting_named_counters_and_reply_chain(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            full_nft = "\n".join(sb.read_nft_applies())
+            # Persistent named counters declared at table level
+            self.assertIn("counter cnt_direct { }", full_nft)
+            self.assertIn("counter cnt_gw_main { }", full_nft)
+            self.assertIn("counter cnt_gw_backup { }", full_nft)
+
+            # Reply-direction download accounting chain invoked before LAN ingress filter
+            self.assertIn("chain count_reply", full_nft)
+            self.assertIn("ct direction reply jump count_reply", full_nft)
+            self.assertIn('ct mark & 0x00ff0000 == 0x00fe0000 counter name "cnt_direct" accept', full_nft)
+            self.assertIn('ct mark & 0x00ff0000 == 0x00010000 counter name "cnt_gw_main" accept', full_nft)
+
+            # Legacy inline table format fallback must also sum established prerouting & restore_marks counters
+            legacy_tbl = sb.root / "legacy_nft.txt"
+            legacy_tbl.write_text(
+                "\n".join(
+                    [
+                        "table inet opensplit {",
+                        "    chain action_direct {",
+                        "        ct mark set (ct mark & 0xff00ffff) | 0x00fe0000 counter packets 10 bytes 600 accept",
+                        "    }",
+                        "    chain mark_gw_main {",
+                        "        meta nfproto ipv4 meta mark set (meta mark & 0xff00ffff) | 0x00010000 ct mark set (ct mark & 0xff00ffff) | 0x00010000 counter packets 5 bytes 300 accept",
+                        "    }",
+                        "    chain restore_marks {",
+                        "        meta nfproto ipv4 ct mark & 0x00ff0000 == 0x00010000 meta mark set (meta mark & 0xff00ffff) | 0x00010000 counter packets 95 bytes 99700 accept",
+                        "    }",
+                        "    chain prerouting {",
+                        "        fib daddr type { local, broadcast, multicast, anycast } accept",
+                        "        ct mark & 0x00ff0000 == 0x00fe0000 counter packets 190 bytes 199400 accept",
+                        "    }",
+                        "}",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = sb.run_opensplit(
+                "status --json",
+                env_overrides={"OPENSPLIT_MOCK_NFT_TABLE": to_posix_path(legacy_tbl)},
+            )
+            self.assertEqual(rc, 0, f"status --json legacy fallback failed:\n{out}\n{err}")
+            stats = json.loads(out)["stats"]
+            self.assertEqual(stats["direct_packets"], 200)
+            self.assertEqual(stats["direct_bytes"], 200000)
+            self.assertEqual(stats["gateway_packets"]["gw_main"], 100)
+            self.assertEqual(stats["gateway_bytes"]["gw_main"], 100000)
+
+    def test_traffic_accounting_conntrack_hw_offload_deltas_and_64bit(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            ct_path = sb.sys_root / "proc" / "net" / "nf_conntrack"
+
+            # Pre-existing flow before start MUST be seeded as baseline (not counted as new traffic)
+            ct_path.write_text(
+                "ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.99 dst=1.2.3.4 sport=40000 dport=443 "
+                "packets=500 bytes=500000 src=1.2.3.4 dst=198.51.100.10 sport=443 dport=40000 "
+                "packets=5000 bytes=7000000 [HW_OFFLOAD] mark=16646144 zone=0 use=2\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            zero_nft = sb.root / "zero_nft.txt"
+            zero_nft.write_text(
+                "table inet opensplit {\n"
+                "    counter cnt_direct {\n"
+                "        packets 3 bytes 180\n"
+                "    }\n"
+                "    counter cnt_gw_main {\n"
+                "        packets 2 bytes 120\n"
+                "    }\n"
+                "}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            env_ov = {"OPENSPLIT_MOCK_NFT_TABLE": to_posix_path(zero_nft)}
+
+            rc, out, err = sb.run_opensplit("start", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"start failed:\n{out}\n{err}")
+
+            # Right after start: pre-existing 7.5MB flow was baselined, so only tiny nft counter shows
+            st0 = sb.read_state_json()["stats"]
+            self.assertEqual(st0["direct_bytes"], 180)
+            self.assertEqual(st0["gateway_bytes"]["gw_main"], 120)
+
+            # Poll 1: New large >4GiB [HW_OFFLOAD] direct download + gateway flow + unmarked Leg 2 (must be ignored!)
+            ct_path.write_text(
+                "\n".join(
+                    [
+                        # Pre-existing flow transferred +1000 bytes more since start
+                        "ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.99 dst=1.2.3.4 sport=40000 dport=443 "
+                        "packets=501 bytes=500100 src=1.2.3.4 dst=198.51.100.10 sport=443 dport=40000 "
+                        "packets=5002 bytes=7000900 [HW_OFFLOAD] mark=16646144 zone=0 use=2",
+                        # New direct WAN flow (>4 GiB to verify 64-bit safe arithmetic; also has mwan3 bit 0x0100)
+                        "ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.50 dst=114.114.114.114 sport=54321 dport=443 "
+                        "packets=100000 bytes=6000000 src=114.114.114.114 dst=198.51.100.10 sport=443 dport=54321 "
+                        "packets=3500000 bytes=5000000000 [HW_OFFLOAD] mark=16646400 zone=0 use=2",
+                        # New gateway flow (mark 0x00010000 = 65536)
+                        "ipv4     2 tcp      6 431990 ESTABLISHED src=192.168.1.50 dst=8.8.8.8 sport=55000 dport=443 "
+                        "packets=1000 bytes=100000 src=8.8.8.8 dst=192.168.1.50 sport=443 dport=55000 "
+                        "packets=20000 bytes=29900000 [HW_OFFLOAD] mark=65536 zone=0 use=2",
+                        # Unmarked bypass gateway Leg 2 flow (mark=0 -> MUST NOT be counted!)
+                        "ipv4     2 tcp      6 431990 ESTABLISHED src=10.10.10.2 dst=203.0.113.5 sport=41234 dport=443 "
+                        "packets=20000 bytes=30000000 src=203.0.113.5 dst=198.51.100.10 sport=443 dport=41234 "
+                        "packets=20000 bytes=30000000 [HW_OFFLOAD] mark=0 zone=0 use=2",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = sb.run_opensplit("status --json", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"poll 1 failed:\n{out}\n{err}")
+            st1 = json.loads(out)["stats"]
+            # direct: 1000 (delta from pre-existing) + 5006000000 = 5006001000 bytes; 3 + 3600000 = 3600003 pkts
+            self.assertEqual(st1["direct_bytes"], 5006001000)
+            self.assertEqual(st1["direct_packets"], 3600003)
+            # gw_main: 100000 + 29900000 = 30000000 bytes; 21000 pkts
+            self.assertEqual(st1["gateway_bytes"]["gw_main"], 30000000)
+            self.assertEqual(st1["gateway_packets"]["gw_main"], 21000)
+
+            # Poll 2: Flows grow further, AND the large direct flow closes/expires -> totals must NOT drop!
+            ct_path.write_text(
+                # Gateway flow grows by +1000 pkts and +1000000 bytes; direct flows expired
+                "ipv4     2 tcp      6 431990 ESTABLISHED src=192.168.1.50 dst=8.8.8.8 sport=55000 dport=443 "
+                "packets=1200 bytes=200000 src=8.8.8.8 dst=192.168.1.50 sport=443 dport=55000 "
+                "packets=20800 bytes=30800000 [HW_OFFLOAD] mark=65536 zone=0 use=2\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = sb.run_opensplit("status --json", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"poll 2 failed:\n{out}\n{err}")
+            st2 = json.loads(out)["stats"]
+            self.assertEqual(st2["direct_bytes"], 5006001000)
+            self.assertEqual(st2["direct_packets"], 3600003)
+            self.assertEqual(st2["gateway_bytes"]["gw_main"], 31000000)
+            self.assertEqual(st2["gateway_packets"]["gw_main"], 22000)
+
+            # Poll 3: Same 5-tuple reused by a brand-new connection with lower counters -> full new counters added
+            ct_path.write_text(
+                "ipv4     2 tcp      6 431990 ESTABLISHED src=192.168.1.50 dst=8.8.8.8 sport=55000 dport=443 "
+                "packets=10 bytes=1000 src=8.8.8.8 dst=192.168.1.50 sport=443 dport=55000 "
+                "packets=20 bytes=4000 [HW_OFFLOAD] mark=65536 zone=0 use=2\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = sb.run_opensplit("status --json", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"poll 3 failed:\n{out}\n{err}")
+            st3 = json.loads(out)["stats"]
+            self.assertEqual(st3["gateway_bytes"]["gw_main"], 31005000)
+            self.assertEqual(st3["gateway_packets"]["gw_main"], 22030)
+
+            # Stop clears conntrack accounting state file
+            rc, out, err = sb.run_opensplit("stop", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"stop failed:\n{out}\n{err}")
+            self.assertFalse((sb.state_dir / "conntrack_acct.state").exists())
+
+    def test_bypass_devices_precedes_restore_marks_and_flushes_stale_flows(self) -> None:
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            neigh_file = sb.root / "neigh_bypass.txt"
+            neigh_file.write_text(
+                "\n".join(
+                    [
+                        "v4:10.10.10.2 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE",
+                        "v6:fe80::2e0:4cff:fe68:1234 dev lan4 lladdr 00:e0:4c:68:12:34 REACHABLE",
+                        "v4:192.168.1.201 dev br-lan lladdr aa:bb:cc:dd:ee:01 REACHABLE",
+                        "v6:240e:3b4:1234:5600::201 dev br-lan lladdr aa:bb:cc:dd:ee:01 REACHABLE",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            env_ov = {"OPENSPLIT_MOCK_IP_NEIGH": to_posix_path(neigh_file)}
+
+            rc, out, err = sb.run_opensplit("start", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"start failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+
+            full_nft = "\n".join(sb.read_nft_applies())
+            m_pre = re.search(r"chain\s+prerouting\s*\{(.*?)\n\s*\}", full_nft, re.S)
+            self.assertIsNotNone(m_pre, "Expected chain prerouting in nft ruleset")
+            pre_body = m_pre.group(1)
+            pos_bypass = pre_body.find("jump bypass_devices")
+            pos_restore = pre_body.find("jump restore_marks")
+            self.assertNotEqual(pos_bypass, -1)
+            self.assertNotEqual(pos_restore, -1)
+            self.assertLess(
+                pos_bypass,
+                pos_restore,
+                "jump bypass_devices must precede jump restore_marks to override stale proxy ct mark",
+            )
+
+            m_act = re.search(r"chain\s+action_direct\s*\{(.*?)\n\s*\}", full_nft, re.S)
+            self.assertIsNotNone(m_act)
+            self.assertIn("meta mark set (meta mark & 0xff00ffff)", m_act.group(1))
+
+            # Reload must flush stale proxy-marked conntrack flows for bypass devices (both static IP and MAC-resolved IPv4/IPv6)
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("reload", env_overrides=env_ov)
+            self.assertEqual(rc, 0, f"reload failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+            log_text = "\n".join(sb.read_mock_log())
+            self.assertRegex(log_text, r"conntrack -f ipv4 -D -s 192\.168\.1\.100 --mark 0x00010000/0x00ff0000")
+            self.assertRegex(log_text, r"conntrack -f ipv4 -D -s 192\.168\.1\.201 --mark 0x00010000/0x00ff0000")
+            self.assertRegex(log_text, r"conntrack -f ipv6 -D -s fd00:1::200 --mark 0x00010000/0x00ff0000")
+            self.assertRegex(log_text, r"conntrack -f ipv6 -D -s 240e:3b4:1234:5600::201 --mark 0x00010000/0x00ff0000")
 
 
 if __name__ == "__main__":

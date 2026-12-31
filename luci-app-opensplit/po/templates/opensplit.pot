@@ -1458,3 +1458,55 @@ msgstr ""
 #: htdocs/luci-static/resources/view/opensplit/overview.js:181
 msgid "Failovers: %d"
 msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "DNS Split-Routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Enable DNS Gateway Split-Routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Route dnsmasq domain queries to direct WAN DNS or the matching bypass gateway DNS according to split-routing rules and default policy (with automatic failover)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Direct WAN DNS Servers"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Optional upstream DNS servers for direct-routed domains (e.g. 223.5.5.5, 119.29.29.29, or [2400:3200::1]#53). Leave empty to auto-detect WAN ISP DNS from resolv.conf.auto."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/general.js
+msgid "Must be a valid IPv4 or IPv6 DNS server address with optional port (e.g. 223.5.5.5, 223.5.5.5#53, or [2400:3200::1]#53)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Gateway DNS Server"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Optional DNS upstream for domains routed via this gateway. Leave empty or set to \"auto\" to query this gateway on port 53 (e.g. 10.10.10.2#53). Supports custom ports (10.10.10.2#1053) or external DNS IPs (8.8.8.8#53) routed through this gateway."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Auto (Gateway IP:53)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/gateways.js
+msgid "Must be empty, \"auto\", or a valid IPv4/IPv6 DNS server with optional port (e.g. 10.10.10.2#1053 or 8.8.8.8#53)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js
+msgid "DNS Split"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js
+msgid "DNS Off"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/opensplit/overview.js
+msgid "DNS Upstream"
+msgstr ""

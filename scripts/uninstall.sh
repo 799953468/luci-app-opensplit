@@ -98,7 +98,11 @@ if [ -z "$INSTALL_ROOT" ]; then
 
 	# Clean up dnsmasq drop-in files
 	dnsmasq_changed="0"
-	for conf_path in /tmp/dnsmasq.d/90-opensplit-geosite.conf /tmp/dnsmasq.*.d/90-opensplit-geosite.conf; do
+	for conf_path in \
+		/tmp/dnsmasq.d/90-opensplit-geosite.conf \
+		/tmp/dnsmasq.d/91-opensplit-dns.conf \
+		/tmp/dnsmasq.*.d/90-opensplit-geosite.conf \
+		/tmp/dnsmasq.*.d/91-opensplit-dns.conf; do
 		if [ -f "$conf_path" ]; then
 			rm -f "$conf_path"
 			dnsmasq_changed="1"

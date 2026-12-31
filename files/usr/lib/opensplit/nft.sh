@@ -33,6 +33,17 @@ nft_gw_chain_name() {
 	esac
 }
 
+# Canonical gateway named counter name (persistent across failover chain flushes):
+#   gw_main   -> cnt_gw_main
+#   gw_backup -> cnt_gw_backup
+#   hk        -> cnt_gw_hk
+nft_gw_counter_name() {
+	case "$1" in
+		gw_*) printf 'cnt_%s\n' "$1" ;;
+		*)    printf 'cnt_gw_%s\n' "$1" ;;
+	esac
+}
+
 # Format newline-separated tokens into comma-separated nft elements (quoted if $2=1)
 _nft_join_elements() {
 	_quote="${1:-0}"
@@ -87,8 +98,9 @@ _nft_emit_gw_chain_rules() {
 		printf '%s%smeta nfproto ipv4 jump action_direct\n' "$_indent" "$_prefix"
 	else
 		_m4="$(gw_var "$_eff4" FWMARK)"
-		printf '%s%smeta nfproto ipv4 meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter accept\n' \
-			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m4" "$OPENSPLIT_CLEAR_MASK" "$_m4"
+		_c4="$(nft_gw_counter_name "$_eff4")"
+		printf '%s%smeta nfproto ipv4 meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter name "%s" accept\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m4" "$OPENSPLIT_CLEAR_MASK" "$_m4" "$_c4"
 	fi
 
 	# IPv6
@@ -97,8 +109,9 @@ _nft_emit_gw_chain_rules() {
 		printf '%s%smeta nfproto ipv6 jump action_direct\n' "$_indent" "$_prefix"
 	else
 		_m6="$(gw_var "$_eff6" FWMARK)"
-		printf '%s%smeta nfproto ipv6 meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter accept\n' \
-			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m6" "$OPENSPLIT_CLEAR_MASK" "$_m6"
+		_c6="$(nft_gw_counter_name "$_eff6")"
+		printf '%s%smeta nfproto ipv6 meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter name "%s" accept\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m6" "$OPENSPLIT_CLEAR_MASK" "$_m6" "$_c6"
 	fi
 }
 
@@ -109,38 +122,60 @@ _nft_emit_restore_marks_rules() {
 
 	for _gw in $GW_ENABLED_IDS; do
 		_gw_mark="$(gw_var "$_gw" FWMARK)"
+		_gw_cnt="$(nft_gw_counter_name "$_gw")"
 		_v4="$(gw_var "$_gw" IPV4)"
 		_v6="$(gw_var "$_gw" IPV6)"
 
 		if [ -n "$_v4" ]; then
 			_eff4="$(route_resolve_effective_gateway "$_gw" v4)"
 			if [ "$_eff4" = "$_gw" ]; then
-				printf '%s%smeta nfproto ipv4 ct mark & %s == %s meta mark set (meta mark & %s) | %s counter accept\n' \
-					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_gw_mark"
+				printf '%s%smeta nfproto ipv4 ct mark & %s == %s meta mark set (meta mark & %s) | %s counter name "%s" accept\n' \
+					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_gw_mark" "$_gw_cnt"
 			elif [ "$_eff4" = "direct" ]; then
-				printf '%s%smeta nfproto ipv4 ct mark & %s == %s ct mark set (ct mark & %s) | %s counter accept\n' \
+				printf '%s%smeta nfproto ipv4 ct mark & %s == %s ct mark set (ct mark & %s) | %s counter name "cnt_direct" accept\n' \
 					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$OPENSPLIT_DIRECT_MARK"
 			else
 				_em4="$(gw_var "$_eff4" FWMARK)"
-				printf '%s%smeta nfproto ipv4 ct mark & %s == %s meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter accept\n' \
-					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_em4" "$OPENSPLIT_CLEAR_MASK" "$_em4"
+				_ec4="$(nft_gw_counter_name "$_eff4")"
+				printf '%s%smeta nfproto ipv4 ct mark & %s == %s meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter name "%s" accept\n' \
+					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_em4" "$OPENSPLIT_CLEAR_MASK" "$_em4" "$_ec4"
 			fi
 		fi
 
 		if [ -n "$_v6" ]; then
 			_eff6="$(route_resolve_effective_gateway "$_gw" v6)"
 			if [ "$_eff6" = "$_gw" ]; then
-				printf '%s%smeta nfproto ipv6 ct mark & %s == %s meta mark set (meta mark & %s) | %s counter accept\n' \
-					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_gw_mark"
+				printf '%s%smeta nfproto ipv6 ct mark & %s == %s meta mark set (meta mark & %s) | %s counter name "%s" accept\n' \
+					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_gw_mark" "$_gw_cnt"
 			elif [ "$_eff6" = "direct" ]; then
-				printf '%s%smeta nfproto ipv6 ct mark & %s == %s ct mark set (ct mark & %s) | %s counter accept\n' \
+				printf '%s%smeta nfproto ipv6 ct mark & %s == %s ct mark set (ct mark & %s) | %s counter name "cnt_direct" accept\n' \
 					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$OPENSPLIT_DIRECT_MARK"
 			else
 				_em6="$(gw_var "$_eff6" FWMARK)"
-				printf '%s%smeta nfproto ipv6 ct mark & %s == %s meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter accept\n' \
-					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_em6" "$OPENSPLIT_CLEAR_MASK" "$_em6"
+				_ec6="$(nft_gw_counter_name "$_eff6")"
+				printf '%s%smeta nfproto ipv6 ct mark & %s == %s meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter name "%s" accept\n' \
+					"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$OPENSPLIT_CLEAR_MASK" "$_em6" "$OPENSPLIT_CLEAR_MASK" "$_em6" "$_ec6"
 			fi
 		fi
+	done
+}
+
+# Emit reply-direction (download) accounting rules for already-classified connections.
+# Never sets meta mark on reply packets (return packets route to LAN via main table).
+_nft_emit_count_reply_rules() {
+	_indent="$1"
+	_prefix="$2"
+
+	printf '%s%sct mark & %s == 0x00000000 return\n' \
+		"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK"
+	printf '%s%sct mark & %s == %s counter name "cnt_direct" accept\n' \
+		"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$OPENSPLIT_DIRECT_MARK"
+
+	for _gw in $GW_ENABLED_IDS; do
+		_gw_mark="$(gw_var "$_gw" FWMARK)"
+		_gw_cnt="$(nft_gw_counter_name "$_gw")"
+		printf '%s%sct mark & %s == %s counter name "%s" accept\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_MARK_MASK" "$_gw_mark" "$_gw_cnt"
 	done
 }
 
@@ -314,6 +349,14 @@ table inet opensplit
 flush table inet opensplit
 
 table inet opensplit {
+    # --- Persistent Named Traffic Counters (survive failover chain flushes) ---
+    counter cnt_direct { }
+EOF
+	for _gw in $GW_ENABLED_IDS; do
+		printf '    counter %s { }\n' "$(nft_gw_counter_name "$_gw")"
+	done
+	cat <<EOF
+
     # --- Interface & Topology Sets ---
     set lan_ifaces {
         type ifname
@@ -473,7 +516,7 @@ EOF
 
     # --- Action Sub-Chains ---
     chain action_direct {
-        ct mark set (ct mark & ${OPENSPLIT_CLEAR_MASK}) | ${OPENSPLIT_DIRECT_MARK} counter accept
+        meta mark set (meta mark & ${OPENSPLIT_CLEAR_MASK}) ct mark set (ct mark & ${OPENSPLIT_CLEAR_MASK}) | ${OPENSPLIT_DIRECT_MARK} counter name "cnt_direct" accept
     }
 EOF
 
@@ -487,6 +530,11 @@ EOF
 	printf '\n    # Established-connection mark restoration (PPE flowtable & PBR invariant)\n'
 	printf '    chain restore_marks {\n'
 	_nft_emit_restore_marks_rules "        " ""
+	printf '    }\n'
+
+	printf '\n    # Reply-direction (download) traffic accounting for classified flows\n'
+	printf '    chain count_reply {\n'
+	_nft_emit_count_reply_rules "        " ""
 	printf '    }\n'
 
 	# --- Per-Device Direct Bypass Chain ---
@@ -509,6 +557,9 @@ EOF
     chain prerouting {
         type filter hook prerouting priority mangle; policy accept;
 
+        # 0. Count reply-direction (download) packets for OpenSplit-classified flows
+        ct direction reply jump count_reply
+
         # 1. Only inspect configured LAN ingress interfaces
         iifname != @lan_ifaces accept
 
@@ -522,14 +573,17 @@ EOF
         ip daddr @local_v4 accept
         ip6 daddr @local_v6 accept
 
-        # 4. O(1) Fast-path for already-classified connections
-        ct mark & ${OPENSPLIT_MARK_MASK} == ${OPENSPLIT_DIRECT_MARK} counter accept
-        jump restore_marks
+        # 4. O(1) Fast-path for already-direct connections
+        ct mark & ${OPENSPLIT_MARK_MASK} == ${OPENSPLIT_DIRECT_MARK} counter name "cnt_direct" accept
 
-        # 5. Per-device direct bypass
+        # 5. Per-device direct bypass (must precede restore_marks so newly added
+        #    bypass devices immediately override any stale proxy ct mark)
         jump bypass_devices
 
-        # 6. User split-routing rules (ascending priority)
+        # 6. Restore meta mark for established bypass-gateway connections
+        jump restore_marks
+
+        # 7. User split-routing rules (ascending priority)
 EOF
 
 	# Emit split-routing rules
@@ -796,69 +850,525 @@ nft_table_exists() {
 	command -v nft >/dev/null 2>&1 && nft list table inet opensplit >/dev/null 2>&1
 }
 
-# Extract live packet/byte counters from table inet opensplit for state.json "stats"
-nft_get_counters_json() {
-	route_load_gateways
+# ------------------------------------------------------------------------------
+# Conntrack Traffic Accounting (captures hardware/software offloaded flows)
+# ------------------------------------------------------------------------------
 
-	_rules_cnt=0
-	for _r in $(uci_list_sections opensplit rule); do
-		[ "$(uci_get_bool opensplit "$_r" enabled 1)" = "1" ] && _rules_cnt=$((_rules_cnt + 1))
-	done
+# Poll (or seed/clear) cumulative per-bucket packet/byte totals from
+# /proc/net/nf_conntrack (when net.netfilter.nf_conntrack_acct=1).
+# Captures upload + download traffic including [HW_OFFLOAD] (PPE/NSS) & ECM flows.
+# Usage: _nft_poll_conntrack_acct [poll|seed]
+_nft_poll_conntrack_acct() {
+	_mode="${1:-poll}"
+	_state_file="${OPENSPLIT_STATE_DIR}/conntrack_acct.state"
+	_ct_file="${SYS_ROOT}/proc/net/nf_conntrack"
 
-	_dev_cnt=0
-	for _d in $(uci_list_sections opensplit bypass_device); do
-		[ "$(uci_get_bool opensplit "$_d" enabled 1)" = "1" ] && _dev_cnt=$((_dev_cnt + 1))
-	done
-
-	_tbl=""
-	if command -v nft >/dev/null 2>&1; then
-		_tbl="$(nft list table inet opensplit 2>/dev/null || true)"
+	_use_cmd=0
+	if [ ! -r "$_ct_file" ]; then
+		if [ -z "$SYS_ROOT" ] && command -v conntrack >/dev/null 2>&1; then
+			_use_cmd=1
+		else
+			return 0
+		fi
 	fi
 
-	_dir_pkts=0
-	_dir_bytes=0
-	if [ -n "$_tbl" ]; then
-		_dir_res="$(printf '%s\n' "$_tbl" | awk '
-			/chain action_direct[ \t]*\{/ { in_c = 1; next }
-			in_c && /\}/ { in_c = 0 }
-			in_c && /counter packets/ {
-				for (i = 1; i <= NF; i++) {
-					if ($i == "packets") p += $(i+1) + 0
-					if ($i == "bytes")   b += $(i+1) + 0
+	ensure_dir "$OPENSPLIT_STATE_DIR"
+	if ! opensplit_lock acct 5; then
+		_nft_read_conntrack_acct_totals
+		return 0
+	fi
+
+	_tmp_file="${_state_file}.tmp.$$"
+
+	_mask_dec="$(hex_to_dec "$OPENSPLIT_MARK_MASK")"
+	_direct_dec="$(hex_to_dec "$OPENSPLIT_DIRECT_MARK")"
+	_gw_map=""
+	for _gw in $GW_ENABLED_IDS; do
+		_gm="$(gw_var "$_gw" FWMARK)"
+		if [ -n "$_gm" ]; then
+			_gm_dec="$(hex_to_dec "$_gm")"
+			_gw_map="${_gw_map}${_gw_map:+ }${_gm_dec}=${_gw}"
+		fi
+	done
+
+	_awk_prog='
+		function bit_and(a, b,    res, bit) {
+			res = 0
+			bit = 1
+			while (a > 0 && b > 0) {
+				if ((a % 2) == 1 && (b % 2) == 1) res += bit
+				a = int(a / 2)
+				b = int(b / 2)
+				bit *= 2
+			}
+			return res
+		}
+		BEGIN {
+			mask_num = mask_dec + 0
+			n_map = split(gw_map, pairs, " ")
+			for (i = 1; i <= n_map; i++) {
+				eq = index(pairs[i], "=")
+				if (eq > 1) {
+					mk = substr(pairs[i], 1, eq - 1) + 0
+					gid = substr(pairs[i], eq + 1)
+					mark_bucket[mk] = gid
 				}
 			}
-			END { printf "%.0f %.0f\n", p + 0, b + 0 }
-		')"
-		_dir_pkts="${_dir_res%% *}"
-		_dir_bytes="${_dir_res#* }"
-	fi
+			mark_bucket[direct_dec + 0] = "direct"
 
-	_gw_pkts_json=""
-	_gw_bytes_json=""
-	for _gw in $GW_ENABLED_IDS; do
-		_cname="$(nft_gw_chain_name "$_gw")"
-		_gp=0
-		_gb=0
-		if [ -n "$_tbl" ]; then
-			_gres="$(printf '%s\n' "$_tbl" | awk -v cn="$_cname" '
-				$1 == "chain" && $2 == cn { in_c = 1; next }
-				in_c && /\}/ { in_c = 0 }
-				in_c && /counter packets/ {
-					for (i = 1; i <= NF; i++) {
-						if ($i == "packets") p += $(i+1) + 0
-						if ($i == "bytes")   b += $(i+1) + 0
+			state_existed = 0
+			if (mode != "seed" && state_file != "") {
+				while ((getline line < state_file) > 0) {
+					state_existed = 1
+					nf = split(line, f, "\t")
+					if (f[1] == "TOTAL" && nf >= 4) {
+						total_p[f[2]] = f[3] + 0
+						total_b[f[2]] = f[4] + 0
+					} else if (f[1] == "FLOW" && nf >= 4) {
+						prev_p[f[2]] = f[3] + 0
+						prev_b[f[2]] = f[4] + 0
 					}
 				}
-				END { printf "%.0f %.0f\n", p + 0, b + 0 }
-			')"
-			_gp="${_gres%% *}"
-			_gb="${_gres#* }"
+				close(state_file)
+			}
+			seen_acct = 0
+		}
+		{
+			# Reject unmarked or non-OpenSplit lines BEFORE accessing $1..$NF so BusyBox awk
+			# skips expensive field splitting on irrelevant conntrack rows.
+			if (!seen_acct && index($0, "bytes=") > 0) {
+				seen_acct = 1
+			}
+			pm = index($0, " mark=")
+			if (pm > 0) {
+				mark_val = substr($0, pm + 6) + 0
+			} else if (index($0, "mark=") == 1) {
+				mark_val = substr($0, 6) + 0
+			} else {
+				next
+			}
+			if (mark_val <= 0) next
+
+			# Memoize mark -> bucket lookup (unique mark values are tiny, typically < 10)
+			if (mark_val in mark_cache) {
+				bucket = mark_cache[mark_val]
+			} else {
+				masked = bit_and(mark_val, mask_num)
+				bucket = (masked in mark_bucket) ? mark_bucket[masked] : ""
+				mark_cache[mark_val] = bucket
+			}
+			if (bucket == "") next
+			if (index($0, "bytes=") == 0) next
+
+			# O(1) fast-path for standard /proc/net/nf_conntrack TCP/UDP rows
+			fast_ok = 0
+			if (($1 == "ipv4" || $1 == "ipv6") && ($3 == "tcp" || $3 == "udp")) {
+				o = (index($6, "src=") == 1) ? 6 : ((index($7, "src=") == 1) ? 7 : 0)
+				if (o > 0 \
+					&& index($(o + 1), "dst=") == 1 \
+					&& index($(o + 2), "sport=") == 1 \
+					&& index($(o + 3), "dport=") == 1 \
+					&& index($(o + 4), "packets=") == 1 \
+					&& index($(o + 5), "bytes=") == 1) {
+					r = (index($(o + 6), "[") == 1) ? (o + 7) : (o + 6)
+					if (index($(r + 4), "packets=") == 1 && index($(r + 5), "bytes=") == 1) {
+						pz = index($0, " zone=")
+						if (pz == 0) {
+							zone_val = "0"
+							fast_ok = 1
+						} else {
+							z_tail = substr($0, pz + 6)
+							if (z_tail == "0" || index(z_tail, "0 ") == 1) {
+								zone_val = "0"
+								fast_ok = 1
+							}
+						}
+						if (fast_ok) {
+							fam = $1
+							proto = $3
+							orig_src = substr($o, 5)
+							orig_dst = substr($(o + 1), 5)
+							orig_sp = substr($(o + 2), 7)
+							orig_dp = substr($(o + 3), 7)
+							orig_id = ""
+							fp = (substr($(o + 4), 9) + 0) + (substr($(r + 4), 9) + 0)
+							fb = (substr($(o + 5), 7) + 0) + (substr($(r + 5), 7) + 0)
+							has_b = 1
+						}
+					}
+				}
+			}
+
+			if (!fast_ok) {
+				if ($1 == "ipv4" || $1 == "ipv6") {
+					fam = $1
+					proto = $3
+				} else {
+					proto = $1
+					fam = (index($0, ":") > 0) ? "ipv6" : "ipv4"
+				}
+
+				orig_src = ""; orig_dst = ""; orig_sp = ""; orig_dp = ""; orig_id = ""
+				zone_val = "0"
+				fp = 0; fb = 0; has_b = 0
+
+				for (i = 1; i <= NF; i++) {
+					tok = $i
+					if (index(tok, "src=") == 1) {
+						if (orig_src == "") orig_src = substr(tok, 5)
+					} else if (index(tok, "dst=") == 1) {
+						if (orig_dst == "") orig_dst = substr(tok, 5)
+					} else if (index(tok, "sport=") == 1) {
+						if (orig_sp == "") orig_sp = substr(tok, 7)
+					} else if (index(tok, "dport=") == 1) {
+						if (orig_dp == "") orig_dp = substr(tok, 7)
+					} else if (index(tok, "type=") == 1) {
+						if (orig_sp == "") orig_sp = substr(tok, 6)
+					} else if (index(tok, "code=") == 1) {
+						if (orig_dp == "") orig_dp = substr(tok, 6)
+					} else if (index(tok, "id=") == 1) {
+						if (orig_id == "") orig_id = substr(tok, 4)
+					} else if (index(tok, "packets=") == 1) {
+						fp += substr(tok, 9) + 0
+					} else if (index(tok, "bytes=") == 1) {
+						fb += substr(tok, 7) + 0
+						has_b = 1
+					} else if (index(tok, "zone=") == 1) {
+						zone_val = substr(tok, 6)
+					}
+				}
+				if (!has_b) next
+			}
+
+			key = fam "|" proto "|" zone_val "|" orig_src "|" orig_dst "|" orig_sp "|" orig_dp "|" orig_id
+			cur_p[key] = fp
+			cur_b[key] = fb
+
+			if (mode != "seed") {
+				if ((key in prev_b) && fb >= prev_b[key] && fp >= prev_p[key]) {
+					dp = fp - prev_p[key]
+					db = fb - prev_b[key]
+				} else {
+					dp = fp
+					db = fb
+				}
+				total_p[bucket] += dp
+				total_b[bucket] += db
+			}
+		}
+		END {
+			if (tmp_file != "" && (seen_acct || state_existed)) {
+				printf "# opensplit conntrack acct v1\n" > tmp_file
+				for (b in total_b) {
+					printf "TOTAL\t%s\t%.0f\t%.0f\n", b, total_p[b] + 0, total_b[b] + 0 >> tmp_file
+				}
+				for (k in cur_b) {
+					printf "FLOW\t%s\t%.0f\t%.0f\n", k, cur_p[k] + 0, cur_b[k] + 0 >> tmp_file
+				}
+				close(tmp_file)
+			}
+			if (mode != "seed") {
+				for (b in total_b) {
+					printf "CT\t%s\t%.0f\t%.0f\n", b, total_p[b] + 0, total_b[b] + 0
+				}
+			}
+		}'
+
+	if [ "$_use_cmd" = "1" ]; then
+		conntrack -L 2>/dev/null | awk \
+			-v mode="$_mode" \
+			-v state_file="$_state_file" \
+			-v tmp_file="$_tmp_file" \
+			-v mask_dec="$_mask_dec" \
+			-v direct_dec="$_direct_dec" \
+			-v gw_map="$_gw_map" \
+			"$_awk_prog"
+	else
+		awk \
+			-v mode="$_mode" \
+			-v state_file="$_state_file" \
+			-v tmp_file="$_tmp_file" \
+			-v mask_dec="$_mask_dec" \
+			-v direct_dec="$_direct_dec" \
+			-v gw_map="$_gw_map" \
+			"$_awk_prog" "$_ct_file" 2>/dev/null || true
+	fi
+
+	if [ -f "$_tmp_file" ]; then
+		mv -f "$_tmp_file" "$_state_file" 2>/dev/null || rm -f "$_tmp_file" 2>/dev/null || true
+	fi
+	opensplit_unlock acct
+}
+
+# Read only cached TOTAL lines from the top of conntrack_acct.state without scanning nf_conntrack
+_nft_read_conntrack_acct_totals() {
+	_state_file="${OPENSPLIT_STATE_DIR}/conntrack_acct.state"
+	[ -r "$_state_file" ] || return 0
+	awk -F'\t' '
+		$1 == "TOTAL" && NF >= 4 {
+			printf "CT\t%s\t%.0f\t%.0f\n", $2, $3 + 0, $4 + 0
+			next
+		}
+		$1 == "FLOW" {
+			exit
+		}
+	' "$_state_file" 2>/dev/null || true
+}
+
+# Reset or seed cumulative conntrack traffic state (called on start/stop)
+nft_reset_traffic_acct() {
+	_action="${1:-clear}"
+	_state_file="${OPENSPLIT_STATE_DIR}/conntrack_acct.state"
+	rm -f "$_state_file" 2>/dev/null || true
+	if [ "$_action" = "seed" ]; then
+		route_ensure_gateways_loaded
+		_nft_poll_conntrack_acct seed >/dev/null
+	fi
+}
+
+# Lightweight periodic conntrack accounting poll for watchdog daemon
+nft_poll_conntrack_acct_only() {
+	route_ensure_gateways_loaded
+	_nft_poll_conntrack_acct poll >/dev/null
+}
+
+# Count enabled UCI rule and bypass_device sections in a single uci show pass
+_nft_count_enabled_rules_and_devices() {
+	os_uci -q show opensplit 2>/dev/null | awk '
+		BEGIN { rc = 0; dc = 0 }
+		{
+			if (index($0, "opensplit.") != 1) next
+			rest = substr($0, 11)
+			eq = index(rest, "=")
+			if (eq <= 1) next
+			lhs = substr(rest, 1, eq - 1)
+			rhs = substr(rest, eq + 1)
+			gsub(/^[\047"]|[\047"]$/, "", rhs)
+			dot = index(lhs, ".")
+			if (dot == 0) {
+				if (rhs == "rule") is_rule[lhs] = 1
+				else if (rhs == "bypass_device") is_dev[lhs] = 1
+			} else {
+				sec = substr(lhs, 1, dot - 1)
+				opt = substr(lhs, dot + 1)
+				if (opt == "enabled") {
+					low = tolower(rhs)
+					if (low == "1" || low == "true" || low == "yes" || low == "on") {
+						en[sec] = 1
+					} else {
+						en[sec] = 0
+					}
+				}
+			}
+		}
+		END {
+			for (s in is_rule) {
+				if (!(s in en) || en[s] == 1) rc++
+			}
+			for (s in is_dev) {
+				if (!(s in en) || en[s] == 1) dc++
+			}
+			printf "%d %d\n", rc, dc
+		}'
+}
+
+# Extract live packet/byte counters from table inet opensplit and conntrack accounting
+# for state.json "stats" (combines bidirectional nft named counters + offloaded conntrack stats).
+# Optional $1: "1" (default, active) or "0" (service stopped -> zero counters, no state write).
+# Optional $2: "0" (default, poll live conntrack) or "1" (reuse cached conntrack_acct.state TOTALs).
+nft_get_counters_json() {
+	_active="${1:-1}"
+	_skip_ct_poll="${2:-0}"
+	route_ensure_gateways_loaded
+
+	_cnt_pair="$(_nft_count_enabled_rules_and_devices)"
+	set -- $_cnt_pair
+	_rules_cnt="${1:-0}"
+	_dev_cnt="${2:-0}"
+
+	if [ "$_active" = "0" ]; then
+		_gw_z=""
+		for _gw in $GW_ENABLED_IDS; do
+			_k="$(json_str "$_gw")"
+			_gw_z="${_gw_z}${_gw_z:+,}${_k}:0"
+		done
+		printf '{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{%s},"gateway_bytes":{%s}}' \
+			"$_rules_cnt" "$_dev_cnt" "$_gw_z" "$_gw_z"
+		return 0
+	fi
+
+	# Prefer fast `nft list counters table inet opensplit` (avoids dumping huge GeoIP sets)
+	_nft_out=""
+	if command -v nft >/dev/null 2>&1; then
+		_nft_out="$(nft list counters table inet opensplit 2>/dev/null || true)"
+		case "$_nft_out" in
+			*"counter "*) ;;
+			*) _nft_out="$(nft list table inet opensplit 2>/dev/null || true)" ;;
+		esac
+	fi
+
+	# Build gateway mappings for single-pass awk parsing
+	_gw_cnt_map=""
+	_gw_chain_map=""
+	_gw_mark_map=""
+	for _gw in $GW_ENABLED_IDS; do
+		_cn="$(nft_gw_counter_name "$_gw")"
+		_ch="$(nft_gw_chain_name "$_gw")"
+		_gm="$(gw_var "$_gw" FWMARK)"
+		_gw_cnt_map="${_gw_cnt_map}${_gw_cnt_map:+ }${_cn}=${_gw}"
+		_gw_chain_map="${_gw_chain_map}${_gw_chain_map:+ }${_ch}=${_gw}"
+		if [ -n "$_gm" ]; then
+			_gw_mark_map="${_gw_mark_map}${_gw_mark_map:+ }${_gm}=${_gw}"
 		fi
-		_k="$(json_str "$_gw")"
-		_gw_pkts_json="${_gw_pkts_json}${_gw_pkts_json:+,}${_k}:${_gp}"
-		_gw_bytes_json="${_gw_bytes_json}${_gw_bytes_json:+,}${_k}:${_gb}"
 	done
 
-	printf '{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":%s,"direct_bytes":%s,"gateway_packets":{%s},"gateway_bytes":{%s}}' \
-		"$_rules_cnt" "$_dev_cnt" "$_dir_pkts" "$_dir_bytes" "$_gw_pkts_json" "$_gw_bytes_json"
+	_nft_lines=""
+	if [ -n "$_nft_out" ]; then
+		_nft_lines="$(printf '%s\n' "$_nft_out" | awk \
+			-v gw_cnt_map="$_gw_cnt_map" \
+			-v gw_chain_map="$_gw_chain_map" \
+			-v gw_mark_map="$_gw_mark_map" \
+			-v direct_mark="$OPENSPLIT_DIRECT_MARK" '
+			BEGIN {
+				cnt_to_bucket["cnt_direct"] = "direct"
+				n = split(gw_cnt_map, a, " ")
+				for (i = 1; i <= n; i++) {
+					eq = index(a[i], "=")
+					if (eq > 1) cnt_to_bucket[substr(a[i], 1, eq - 1)] = substr(a[i], eq + 1)
+				}
+				chain_to_bucket["action_direct"] = "direct"
+				n = split(gw_chain_map, a, " ")
+				for (i = 1; i <= n; i++) {
+					eq = index(a[i], "=")
+					if (eq > 1) chain_to_bucket[substr(a[i], 1, eq - 1)] = substr(a[i], eq + 1)
+				}
+				n = split(gw_mark_map, a, " ")
+				for (i = 1; i <= n; i++) {
+					eq = index(a[i], "=")
+					if (eq > 1) mark_to_bucket[tolower(substr(a[i], 1, eq - 1))] = substr(a[i], eq + 1)
+				}
+				dm_low = tolower(direct_mark)
+				cur_cnt = ""
+				cur_chain = ""
+				found_named = 0
+			}
+			# Named counter block: counter cnt_direct { packets X bytes Y }
+			$1 == "counter" && ($2 in cnt_to_bucket) {
+				cur_cnt = cnt_to_bucket[$2]
+				found_named = 1
+				for (i = 3; i <= NF; i++) {
+					if ($i == "packets" && i < NF) named_p[cur_cnt] += $(i+1) + 0
+					if ($i == "bytes" && i < NF)   named_b[cur_cnt] += $(i+1) + 0
+				}
+				if ($0 ~ /\}/) cur_cnt = ""
+				next
+			}
+			cur_cnt != "" {
+				for (i = 1; i <= NF; i++) {
+					if ($i == "packets" && i < NF) named_p[cur_cnt] += $(i+1) + 0
+					if ($i == "bytes" && i < NF)   named_b[cur_cnt] += $(i+1) + 0
+				}
+				if ($0 ~ /\}/) cur_cnt = ""
+				next
+			}
+			# Legacy fallback: inline chain rule counters (action_direct, prerouting, mark_gw_*, restore_marks)
+			$1 == "chain" && NF >= 2 {
+				cur_chain = $2
+				next
+			}
+			cur_chain != "" && /^[ \t]*\}[ \t]*$/ {
+				cur_chain = ""
+				next
+			}
+			cur_chain != "" && /counter packets/ {
+				pk = 0; by = 0
+				for (i = 1; i <= NF; i++) {
+					if ($i == "packets" && i < NF) pk = $(i+1) + 0
+					if ($i == "bytes" && i < NF)   by = $(i+1) + 0
+				}
+				bkt = ""
+				low = tolower($0)
+				if (cur_chain in chain_to_bucket) {
+					bkt = chain_to_bucket[cur_chain]
+				} else if (cur_chain == "prerouting" && index(low, dm_low) > 0) {
+					bkt = "direct"
+				} else if (cur_chain == "restore_marks") {
+					if (index(low, "| " dm_low) > 0) {
+						bkt = "direct"
+					} else {
+						for (mk in mark_to_bucket) {
+							if (index(low, "| " mk) > 0) {
+								bkt = mark_to_bucket[mk]
+								break
+							}
+						}
+					}
+				}
+				if (bkt != "") {
+					leg_p[bkt] += pk
+					leg_b[bkt] += by
+				}
+			}
+			END {
+				if (found_named) {
+					for (b in named_b) {
+						printf "NFT\t%s\t%.0f\t%.0f\n", b, named_p[b] + 0, named_b[b] + 0
+					}
+				} else {
+					for (b in leg_b) {
+						printf "NFT\t%s\t%.0f\t%.0f\n", b, leg_p[b] + 0, leg_b[b] + 0
+					}
+				}
+			}')"
+	fi
+
+	if [ "$_skip_ct_poll" = "1" ] && [ -r "${OPENSPLIT_STATE_DIR}/conntrack_acct.state" ]; then
+		_ct_lines="$(_nft_read_conntrack_acct_totals)"
+	else
+		_ct_lines="$(_nft_poll_conntrack_acct poll)"
+	fi
+
+	# Combine NFT named counters and conntrack accounting using 64-bit safe max() per bucket
+	{
+		[ -n "$_nft_lines" ] && printf '%s\n' "$_nft_lines"
+		[ -n "$_ct_lines" ] && printf '%s\n' "$_ct_lines"
+	} | awk \
+		-v rules_cnt="$_rules_cnt" \
+		-v dev_cnt="$_dev_cnt" \
+		-v gw_ids="$GW_ENABLED_IDS" '
+		{
+			if (NF < 4) next
+			src = $1; b = $2; p = $3 + 0; by = $4 + 0
+			if (src == "NFT") {
+				nft_p[b] = p
+				nft_b[b] = by
+			} else if (src == "CT") {
+				ct_p[b] = p
+				ct_b[b] = by
+			}
+		}
+		function pick_max(a, b) {
+			return (a + 0 >= b + 0) ? (a + 0) : (b + 0)
+		}
+		END {
+			dp = pick_max(nft_p["direct"], ct_p["direct"])
+			db = pick_max(nft_b["direct"], ct_b["direct"])
+			n = split(gw_ids, gws, " ")
+			gp_json = ""
+			gb_json = ""
+			for (i = 1; i <= n; i++) {
+				g = gws[i]
+				if (g == "") continue
+				gp = pick_max(nft_p[g], ct_p[g])
+				gb = pick_max(nft_b[g], ct_b[g])
+				if (gp_json != "") {
+					gp_json = gp_json ","
+					gb_json = gb_json ","
+				}
+				gp_json = gp_json sprintf("\"%s\":%.0f", g, gp)
+				gb_json = gb_json sprintf("\"%s\":%.0f", g, gb)
+			}
+			printf "{\"rules_count\":%d,\"bypass_devices_count\":%d,\"direct_packets\":%.0f,\"direct_bytes\":%.0f,\"gateway_packets\":{%s},\"gateway_bytes\":{%s}}", \
+				rules_cnt + 0, dev_cnt + 0, dp, db, gp_json, gb_json
+		}'
 }

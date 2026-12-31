@@ -26,7 +26,7 @@
 
 ## 核心特性
 
-- **GeoIP / GeoSite 精准分流**：原生支持 IPv4 & IPv6 CIDR（GeoIP 集合）、域名动态分流（`dnsmasq-full` `nftset`）、自定义网段 / 域名 / 端口 / 协议及多旁路网关优先级编排。
+- **GeoIP / GeoSite 精准分流与 DNS 网关分流**：原生支持 IPv4 & IPv6 CIDR（GeoIP 集合）、域名动态分流（`dnsmasq-full` `nftset`）、**域名 DNS 查询网关分流**（`91-opensplit-dns.conf`，按规则优先级与默认策略自动分流至直连 WAN DNS 或对应旁路网关 DNS，支持自定义端口、经旁路网关转发外部 DNS 及故障自动切换）、自定义网段 / 域名 / 端口 / 协议及多旁路网关优先级编排。
 - **按设备全流量直连绕过**：优先按 **MAC 地址（`ether saddr`）** 匹配，一次覆盖设备的 IPv4 与全部 **IPv6 隐私临时地址（RFC 8981）** 及动态 PD 前缀；同时支持静态 IPv4、静态 IPv6 与 **64 位 IPv6 接口标识符后缀（`ipv6_suffix`）**，LuCI 一键从在线邻居表点选添加。
 - **双栈网关健康检查与无感容灾**：独立监控旁路网关 IPv4 / IPv6 健康状态（支持 `ICMP` / `TCP` / `DNS` / `HTTP` 探针与滞后防抖阈值），故障时毫秒级原子切回主路由 WAN 直连（或备用旁路网关），**无需重载上万条 GeoIP 集合，也不丢失 `dnsmasq` 已缓存的 GeoSite 动态 IP**。
 - **完整双栈 IPv4 + IPv6 原生支持**：通过 `netifd` hotplug 自动同步 LAN 动态 IPv6 PD 前缀至 `@local_v6`；支持旁路网关 `ipv6='auto'` 自动发现（优先 `fe80::` 链路本地地址 > ULA > GUA），免疫运营商重拨导致的 PD 变化。
@@ -145,8 +145,8 @@ sh scripts/uninstall.sh
 | 页面 | 功能说明 |
 |---|---|
 | **概览（Overview）** | 运行状态、双栈网关健康度与探测延迟、高通 NSS / PPE 硬件加速体检卡片、一键更新 Geo 数据库、在线分流模拟测试 |
-| **常规设置（General）** | 总开关、LAN / WAN / WAN6 接口、默认策略、Geo 镜像源与定时自动更新、`nss_mode`、故障清流策略 |
-| **旁路网关（Gateways）** | 多网关管理、双栈地址与接口配置（支持 `ipv6='auto'` 自动发现与一键查找填充）、健康探测协议与故障切换阈值 |
+| **常规设置（General）** | 总开关、LAN / WAN / WAN6 接口、默认策略、DNS 网关分流开关与直连 WAN DNS、Geo 镜像源与定时自动更新、`nss_mode`、故障清流策略 |
+| **旁路网关（Gateways）** | 多网关管理、双栈地址、网关 DNS 服务器与接口配置（支持 `ipv6='auto'` 自动发现与一键查找填充）、健康探测协议与故障切换阈值 |
 | **分流规则（Split Rules）** | 按优先级编排 GeoIP、GeoSite、自定义域名 / CIDR / 端口 / 协议 / 来源设备规则 |
 | **直连设备（Direct Devices）** | 自动合并 `ip -4/-6 neigh` 与 DHCP 租约列出局域网在线设备，一键按 MAC 添加全流量直连，同时支持 IPv4 / IPv6 / 64 位 IPv6 后缀直连 |
 
