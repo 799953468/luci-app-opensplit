@@ -15,7 +15,7 @@
     "@heroui/react": "^3.2.9",
     "@heroui/styles": "^3.2.9",
     "@internationalized/date": "^3.12.4",
-    "lucide-react": "^0.577.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.2.4",
     "react-aria": "^3.54.0",
     "react-aria-components": "^1.23.0",
