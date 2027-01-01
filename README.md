@@ -96,20 +96,39 @@ opkg install \
 
 ### 方法二：集成到 OpenWrt 源码编译（Buildroot / SDK）
 
-在 OpenWrt 源码根目录下执行：
+本仓库采用标准 OpenWrt 多包目录结构（`opensplit/` 与 `luci-app-opensplit/` 平级），支持直接克隆到 `package/` 或通过 `feeds.conf.default` 引入：
+
+#### 方式 A：直接克隆到 `package/`
 
 ```sh
-git clone --depth 1 https://github.com/799953468/luci-app-opensplit.git /tmp/luci-app-opensplit
-mkdir -p package/opensplit package/luci-app-opensplit
-cp -a /tmp/luci-app-opensplit/Makefile /tmp/luci-app-opensplit/files package/opensplit/
-cp -a /tmp/luci-app-opensplit/luci-app-opensplit/. package/luci-app-opensplit/
+# 确保官方 feeds（包含 luci 与 packages）已更新安装
+./scripts/feeds update -a && ./scripts/feeds install -a
 
+git clone --depth 1 https://github.com/799953468/luci-app-opensplit.git package/luci-app-opensplit
+
+# 若之前运行过 menuconfig，建议清理扫描缓存
+rm -rf tmp
 make menuconfig
-# 选择 Network -> Routing and Redirection -> opensplit
-# 选择 LuCI -> Applications -> luci-app-opensplit
+# 选择 LuCI -> Applications -> luci-app-opensplit（会自动选中依赖 opensplit）
 
 make package/opensplit/compile V=s
 make package/luci-app-opensplit/compile V=s
+```
+
+#### 方式 B：作为自定义 Feed 引入
+
+在 OpenWrt 源码根目录的 `feeds.conf.default` 末尾追加（需位于 `luci` feed 之后）：
+
+```text
+src-git opensplit https://github.com/799953468/luci-app-opensplit.git
+```
+
+然后更新并安装 feeds：
+
+```sh
+./scripts/feeds update -a && ./scripts/feeds install -a
+make menuconfig
+# 选择 LuCI -> Applications -> luci-app-opensplit
 ```
 
 ---
@@ -208,7 +227,7 @@ LAN / Wi-Fi 客户端报文 (IPv4 / IPv6)
 
 ### 2. 命令行快速启动
 
-默认配置模板位于 [files/etc/config/opensplit](files/etc/config/opensplit)（安装后为 `/etc/config/opensplit`），预置了**中国大陆 GeoIP + GeoSite 直连主路由 WAN、其余流量走 `gw_main` 旁路网关**的经典方案（默认 `enabled='0'`，防止未配好旁路网关前断网）。
+默认配置模板位于 [opensplit/files/etc/config/opensplit](opensplit/files/etc/config/opensplit)（安装后为 `/etc/config/opensplit`），预置了**中国大陆 GeoIP + GeoSite 直连主路由 WAN、其余流量走 `gw_main` 旁路网关**的经典方案（默认 `enabled='0'`，防止未配好旁路网关前断网）。
 
 ```sh
 # 1. 下载/更新 GeoIP & GeoSite 列表

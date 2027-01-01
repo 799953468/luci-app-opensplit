@@ -149,7 +149,7 @@ if [ -n "$TARGET_HOST" ]; then
 	fi
 
 	# shellcheck disable=SC2086
-	tar -C "$REPO_DIR" -cf - files luci-app-opensplit scripts | \
+	tar -C "$REPO_DIR" -cf - opensplit/files luci-app-opensplit scripts | \
 		ssh ${SSH_OPTS:-} "$TARGET_HOST" "
 			set -eu
 			tmp_dir='/tmp/opensplit-install-$$'
@@ -238,27 +238,27 @@ log_info "Installing OpenSplit core files into '${ROOT:-/}'..."
 mkdir -p "${ROOT}/etc/config" "${ROOT}/etc/opensplit"
 if [ -f "${ROOT}/etc/config/opensplit" ] && [ "$FORCE_CONFIG" != "1" ]; then
 	log_info "Preserving existing ${ROOT}/etc/config/opensplit (saving template as opensplit.new)"
-	install_file "${REPO_DIR}/files/etc/config/opensplit" "${ROOT}/etc/config/opensplit.new" 0644
+	install_file "${REPO_DIR}/opensplit/files/etc/config/opensplit" "${ROOT}/etc/config/opensplit.new" 0644
 else
-	install_file "${REPO_DIR}/files/etc/config/opensplit" "${ROOT}/etc/config/opensplit" 0644
+	install_file "${REPO_DIR}/opensplit/files/etc/config/opensplit" "${ROOT}/etc/config/opensplit" 0644
 fi
 
 # Init script & hotplug hooks
-install_file "${REPO_DIR}/files/etc/init.d/opensplit" "${ROOT}/etc/init.d/opensplit" 0755
-install_file "${REPO_DIR}/files/etc/hotplug.d/iface/95-opensplit" "${ROOT}/etc/hotplug.d/iface/95-opensplit" 0644
-install_file "${REPO_DIR}/files/etc/hotplug.d/firewall/95-opensplit" "${ROOT}/etc/hotplug.d/firewall/95-opensplit" 0644
+install_file "${REPO_DIR}/opensplit/files/etc/init.d/opensplit" "${ROOT}/etc/init.d/opensplit" 0755
+install_file "${REPO_DIR}/opensplit/files/etc/hotplug.d/iface/95-opensplit" "${ROOT}/etc/hotplug.d/iface/95-opensplit" 0644
+install_file "${REPO_DIR}/opensplit/files/etc/hotplug.d/firewall/95-opensplit" "${ROOT}/etc/hotplug.d/firewall/95-opensplit" 0644
 
 # CLI binary
-install_file "${REPO_DIR}/files/usr/bin/opensplit" "${ROOT}/usr/bin/opensplit" 0755
+install_file "${REPO_DIR}/opensplit/files/usr/bin/opensplit" "${ROOT}/usr/bin/opensplit" 0755
 
 # Core POSIX ash libraries
 for lib_file in common.sh nss.sh route.sh nft.sh core.sh geo.sh watchdog.sh; do
-	install_file "${REPO_DIR}/files/usr/lib/opensplit/${lib_file}" \
+	install_file "${REPO_DIR}/opensplit/files/usr/lib/opensplit/${lib_file}" \
 		"${ROOT}/usr/lib/opensplit/${lib_file}" 0644
 done
 
 # rpcd ubus backend
-install_file "${REPO_DIR}/files/usr/libexec/rpcd/opensplit" "${ROOT}/usr/libexec/rpcd/opensplit" 0755
+install_file "${REPO_DIR}/opensplit/files/usr/libexec/rpcd/opensplit" "${ROOT}/usr/libexec/rpcd/opensplit" 0755
 
 # Decide whether to install LuCI views
 do_luci="0"

@@ -3,7 +3,7 @@
 
 *.sh text eol=lf
 Makefile text eol=lf
-files/** text eol=lf
+opensplit/** text eol=lf
 scripts/** text eol=lf
 luci-app-opensplit/** text eol=lf
 .github/** text eol=lf

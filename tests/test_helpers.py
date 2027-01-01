@@ -91,7 +91,7 @@ class SandboxEnv:
         # Copy mock binaries so test can remove/modify them safely
         shutil.copytree(MOCK_BIN_SRC, self.mock_bin, dirs_exist_ok=True)
         # Provide shim to the real opensplit CLI so rpcd/hotplug can invoke it via PATH
-        cli_posix = to_posix_path(REPO_ROOT / "files" / "usr" / "bin" / "opensplit")
+        cli_posix = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
         (self.mock_bin / "opensplit").write_text(
             f'#!/bin/sh\nexec sh "{cli_posix}" "$@"\n',
             encoding="utf-8",
@@ -153,7 +153,7 @@ class SandboxEnv:
         mock_bin_posix = to_posix_path(self.mock_bin)
         env.update(
             {
-                "OPENSPLIT_LIB_DIR": to_posix_path(REPO_ROOT / "files" / "usr" / "lib" / "opensplit"),
+                "OPENSPLIT_LIB_DIR": to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "lib" / "opensplit"),
                 "OPENSPLIT_STATE_DIR": to_posix_path(self.state_dir),
                 "OPENSPLIT_GEO_DIR": to_posix_path(self.geo_dir),
                 "OPENSPLIT_SYS_ROOT": to_posix_path(self.sys_root),
@@ -209,7 +209,7 @@ class SandboxEnv:
         env_overrides: Optional[Dict[str, str]] = None,
         timeout: int = 120,
     ) -> Tuple[int, str, str]:
-        cli = to_posix_path(REPO_ROOT / "files" / "usr" / "bin" / "opensplit")
+        cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
         return self.run_bash(f'sh "{cli}" {args}', env_overrides=env_overrides, timeout=timeout)
 
     def read_mock_log(self) -> List[str]:

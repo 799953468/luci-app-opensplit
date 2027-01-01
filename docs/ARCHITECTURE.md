@@ -36,37 +36,38 @@ OpenSplit is a pure **Layer-3 Policy-Based Routing (L3 PBR)** gateway split-rout
 
 ```text
 OpenSplit/
-├── Makefile                                            # OpenWrt package Makefile for `opensplit` (PKGARCH:=all, IPK & APK compatible)
 ├── README.md                                           # Project overview, quickstart, topology & CLI docs
 ├── docs/
 │   ├── ARCHITECTURE.md                                 # [Owned: architect] Authoritative system contract (this file)
 │   └── NSS_GUIDE.md                                    # [Owned: nss-researcher] Qualcomm PPE+NSS & NSS-ECM spec & deployment guide
-├── files/                                              # Installed into router rootfs by `opensplit` package
-│   ├── etc/
-│   │   ├── config/
-│   │   │   └── opensplit                               # [Owned: architect] Default UCI configuration
-│   │   ├── init.d/
-│   │   │   └── opensplit                               # [Owned: core-dev] procd service script + watchdog respawn + reload triggers
-│   │   └── hotplug.d/
-│   │       ├── iface/
-│   │       │   └── 95-opensplit                        # [Owned: core-dev] WAN/WAN6/LAN hotplug (IPv6 PD refresh, route recovery)
-│   │       └── firewall/
-│   │           └── 95-opensplit                        # [Owned: core-dev] fw4 reload hook (re-verify table inet opensplit & NSS invariants)
-│   └── usr/
-│       ├── bin/
-│       │   └── opensplit                               # [Owned: core-dev] CLI entry point
-│       ├── lib/
-│       │   └── opensplit/
-│       │       ├── common.sh                           # [Owned: core-dev] Logging, UCI helpers, env injection, validators, atomic write, JSON helpers
-│       │       ├── nss.sh                              # [Owned: core-dev] PPE+NSS/NSS-ECM detection, check-nss doctor, sysctl guard, safe defunct
-│       │       ├── route.sh                            # [Owned: core-dev] fwmark/rt_table allocation, ip -4/-6 rule & route, PD collector
-│       │       ├── nft.sh                              # [Owned: core-dev] table inet opensplit generator, atomic apply, fast failover swap
-│       │       ├── core.sh                             # [Owned: core-dev] Lifecycle orchestrator (start/stop/reload/status/test-route)
-│       │       ├── geo.sh                              # [Owned: geo-watchdog-dev] GeoIP/GeoSite download, normalization, cache, dnsmasq nftset gen
-│       │       └── watchdog.sh                         # [Owned: geo-watchdog-dev] Dual-stack gateway probe daemon, hysteresis, failover/failback, state.json writer
-│       └── libexec/
-│           └── rpcd/
-│               └── opensplit                           # [Owned: luci-dev] rpcd/ubus backend (`status`, `nss_check`, `update_geo`, `test_route`, `list_neighbors`, `reload`)
+├── opensplit/                                          # OpenWrt core package directory (PKGARCH:=all, IPK & APK compatible)
+│   ├── Makefile                                        # OpenWrt package Makefile for `opensplit`
+│   └── files/                                          # Installed into router rootfs by `opensplit` package
+│       ├── etc/
+│       │   ├── config/
+│       │   │   └── opensplit                           # [Owned: architect] Default UCI configuration
+│       │   ├── init.d/
+│       │   │   └── opensplit                           # [Owned: core-dev] procd service script + watchdog respawn + reload triggers
+│       │   └── hotplug.d/
+│       │       ├── iface/
+│       │       │   └── 95-opensplit                    # [Owned: core-dev] WAN/WAN6/LAN hotplug (IPv6 PD refresh, route recovery)
+│       │       └── firewall/
+│       │           └── 95-opensplit                    # [Owned: core-dev] fw4 reload hook (re-verify table inet opensplit & NSS invariants)
+│       └── usr/
+│           ├── bin/
+│           │   └── opensplit                           # [Owned: core-dev] CLI entry point
+│           ├── lib/
+│           │   └── opensplit/
+│           │       ├── common.sh                       # [Owned: core-dev] Logging, UCI helpers, env injection, validators, atomic write, JSON helpers
+│           │       ├── nss.sh                          # [Owned: core-dev] PPE+NSS/NSS-ECM detection, check-nss doctor, sysctl guard, safe defunct
+│           │       ├── route.sh                        # [Owned: core-dev] fwmark/rt_table allocation, ip -4/-6 rule & route, PD collector
+│           │       ├── nft.sh                          # [Owned: core-dev] table inet opensplit generator, atomic apply, fast failover swap
+│           │       ├── core.sh                         # [Owned: core-dev] Lifecycle orchestrator (start/stop/reload/status/test-route)
+│           │       ├── geo.sh                          # [Owned: geo-watchdog-dev] GeoIP/GeoSite download, normalization, cache, dnsmasq nftset gen
+│           │       └── watchdog.sh                     # [Owned: geo-watchdog-dev] Dual-stack gateway probe daemon, hysteresis, failover/failback, state.json writer
+│           └── libexec/
+│               └── rpcd/
+│                   └── opensplit                       # [Owned: luci-dev] rpcd/ubus backend (`status`, `nss_check`, `update_geo`, `test_route`, `list_neighbors`, `reload`)
 ├── luci-app-opensplit/                                 # OpenWrt LuCI JS application package (LUCI_PKGARCH:=all)
 │   ├── Makefile                                        # [Owned: luci-dev] LuCI package Makefile using $(TOPDIR)/feeds/luci/luci.mk
 │   ├── root/
@@ -118,11 +119,11 @@ OpenSplit/
 
 ### 2.2 Testability & Environment Override Contract
 
-Every shell script under `files/usr/lib/opensplit/`, `files/usr/bin/opensplit`, and `files/usr/libexec/rpcd/opensplit` MUST respect these optional environment overrides (defaulting to standard OpenWrt paths when unset):
+Every shell script under `opensplit/files/usr/lib/opensplit/`, `opensplit/files/usr/bin/opensplit`, and `opensplit/files/usr/libexec/rpcd/opensplit` MUST respect these optional environment overrides (defaulting to standard OpenWrt paths when unset):
 
 | Env Variable | Default on OpenWrt | Purpose in Automated Tests |
 |---|---|---|
-| `OPENSPLIT_LIB_DIR` | `/usr/lib/opensplit` | Load library modules from local repo `files/usr/lib/opensplit` |
+| `OPENSPLIT_LIB_DIR` | `/usr/lib/opensplit` | Load library modules from local repo `opensplit/files/usr/lib/opensplit` |
 | `OPENSPLIT_STATE_DIR` | `/var/run/opensplit` | Isolate runtime `state.json`, `.nft`, locks |
 | `OPENSPLIT_GEO_DIR` | `/var/lib/opensplit/geo` | Isolate GeoIP/GeoSite cache |
 | `OPENSPLIT_SYS_ROOT` | `/` | Prefix for `/sys/...`, `/proc/...`, `/etc/sysctl.d/...`, `/etc/nss-wifi.pending`, `/tmp/dhcp.leases` |
@@ -859,7 +860,7 @@ Aggregate `status`: `"error"` if `summary.error > 0`, `"warn"` if `summary.warn 
 
 ## 12. OpenWrt Packaging & Dependencies
 
-### 12.1 `opensplit` Core Package (`Makefile`)
+### 12.1 `opensplit` Core Package (`opensplit/Makefile`)
 
 - `PKG_NAME:=opensplit`, `PKG_VERSION:=1.0.0`, `PKG_RELEASE:=1`, `PKGARCH:=all`
 - `DEPENDS`: `+nftables +ip-full +kmod-nft-core +kmod-nft-nat +kmod-nft-fib +ca-bundle +curl`

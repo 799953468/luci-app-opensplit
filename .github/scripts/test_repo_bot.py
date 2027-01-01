@@ -359,7 +359,7 @@ class PullRequestBotTests(unittest.TestCase):
                 "deletions": 10,
             },
             {
-                "filename": "files/usr/libexec/rpcd/opensplit",
+                "filename": "opensplit/files/usr/libexec/rpcd/opensplit",
                 "additions": 20,
                 "deletions": 5,
             },
@@ -458,7 +458,7 @@ class PullRequestBotTests(unittest.TestCase):
         }
         files = [
             {
-                "filename": "files/usr/lib/opensplit/nft.sh",
+                "filename": "opensplit/files/usr/lib/opensplit/nft.sh",
                 "additions": 80,
                 "deletions": 5,
             }

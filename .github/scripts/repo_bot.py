@@ -199,32 +199,32 @@ AREA_KEYWORD_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 PR_PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
-            r"^files/usr/lib/opensplit/(?:nft|route)\.sh$|"
-            r"^files/etc/hotplug\.d/"
+            r"^opensplit/files/usr/lib/opensplit/(?:nft|route)\.sh$|"
+            r"^opensplit/files/etc/hotplug\.d/"
         ),
         "area/nft-routing",
     ),
     (
         re.compile(
-            r"^files/usr/lib/opensplit/(?:core|common)\.sh$|"
+            r"^opensplit/files/usr/lib/opensplit/(?:core|common|nss)\.sh$|"
             r"^docs/NSS_GUIDE\.md$"
         ),
         "area/offload-nss",
     ),
     (
-        re.compile(r"^files/usr/lib/opensplit/watchdog\.sh$"),
+        re.compile(r"^opensplit/files/usr/lib/opensplit/watchdog\.sh$"),
         "area/watchdog",
     ),
     (
-        re.compile(r"^files/usr/lib/opensplit/geo\.sh$"),
+        re.compile(r"^opensplit/files/usr/lib/opensplit/geo\.sh$"),
         "area/geo-dns",
     ),
     (
         re.compile(
-            r"^files/usr/libexec/rpcd/|"
-            r"^files/usr/bin/|"
-            r"^files/etc/config/|"
-            r"^files/etc/init\.d/|"
+            r"^opensplit/files/usr/libexec/rpcd/|"
+            r"^opensplit/files/usr/bin/|"
+            r"^opensplit/files/etc/config/|"
+            r"^opensplit/files/etc/init\.d/|"
             r"^luci-app-opensplit/root/"
         ),
         "area/rpcd-uci",
@@ -1034,7 +1034,7 @@ def render_pr_summary_comment(
 ) -> str:
     filenames = [str(f.get("filename") or "") for f in files]
     touched_shell = any(
-        f.startswith("files/usr/") or f.startswith("files/etc/init.d/") or f.startswith("scripts/")
+        f.startswith("opensplit/files/usr/") or f.startswith("opensplit/files/etc/init.d/") or f.startswith("scripts/")
         for f in filenames
     )
     touched_tests = any(f.startswith("tests/") or ".test." in f for f in filenames)
@@ -1044,7 +1044,7 @@ def render_pr_summary_comment(
         for f in filenames
     )
     touched_rpcd_acl = any(
-        f.startswith("files/usr/libexec/rpcd/") or f.startswith("luci-app-opensplit/root/usr/share/rpcd/acl.d/")
+        f.startswith("opensplit/files/usr/libexec/rpcd/") or f.startswith("luci-app-opensplit/root/usr/share/rpcd/acl.d/")
         for f in filenames
     )
     touched_ci_or_make = any(

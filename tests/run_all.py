@@ -16,18 +16,18 @@ from test_helpers import BASH_EXE, REPO_ROOT, to_posix_path
 
 # Files that MUST have LF (\n) line endings (no CRLF)
 SHELL_SCRIPT_PATTERNS = [
-    "files/usr/bin/*",
-    "files/usr/lib/opensplit/*.sh",
-    "files/usr/libexec/rpcd/*",
-    "files/etc/init.d/*",
-    "files/etc/hotplug.d/iface/*",
-    "files/etc/hotplug.d/firewall/*",
+    "opensplit/files/usr/bin/*",
+    "opensplit/files/usr/lib/opensplit/*.sh",
+    "opensplit/files/usr/libexec/rpcd/*",
+    "opensplit/files/etc/init.d/*",
+    "opensplit/files/etc/hotplug.d/iface/*",
+    "opensplit/files/etc/hotplug.d/firewall/*",
     "scripts/*.sh",
 ]
 
 LF_REQUIRED_PATTERNS = SHELL_SCRIPT_PATTERNS + [
-    "files/etc/config/*",
-    "Makefile",
+    "opensplit/files/etc/config/*",
+    "opensplit/Makefile",
     "luci-app-opensplit/Makefile",
     "luci-app-opensplit/root/usr/share/luci/menu.d/*.json",
     "luci-app-opensplit/root/usr/share/rpcd/acl.d/*.json",

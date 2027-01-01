@@ -10,9 +10,9 @@ Security fixes are provided for the latest release and the active `main` branch 
 
 OpenSplit runs with `root` privileges on OpenWrt routers and exposes privileged ubus methods to LuCI. Please pay special attention to vulnerabilities in:
 
-- **`rpcd` / ubus Input Handling** (`files/usr/libexec/rpcd/opensplit`, `luci-app-opensplit/root/usr/share/rpcd/acl.d/`): command injection, argument injection, arbitrary file read/write, or overly broad ACL permissions.
-- **UCI & Shell Execution** (`files/usr/lib/opensplit/*.sh`, `files/etc/init.d/opensplit`, `scripts/install.sh`): unsafe shell quoting, eval/injection via gateway IDs, rule names, IP/CIDR/MAC values, or remote rule-set URLs.
-- **Remote Rule-Set / Geo Downloads** (`files/usr/lib/opensplit/geo.sh`): SSRF, unsafe URL schemes, path traversal, or malformed rule injection into `nftables` / `dnsmasq`.
+- **`rpcd` / ubus Input Handling** (`opensplit/files/usr/libexec/rpcd/opensplit`, `luci-app-opensplit/root/usr/share/rpcd/acl.d/`): command injection, argument injection, arbitrary file read/write, or overly broad ACL permissions.
+- **UCI & Shell Execution** (`opensplit/files/usr/lib/opensplit/*.sh`, `opensplit/files/etc/init.d/opensplit`, `scripts/install.sh`): unsafe shell quoting, eval/injection via gateway IDs, rule names, IP/CIDR/MAC values, or remote rule-set URLs.
+- **Remote Rule-Set / Geo Downloads** (`opensplit/files/usr/lib/opensplit/geo.sh`): SSRF, unsafe URL schemes, path traversal, or malformed rule injection into `nftables` / `dnsmasq`.
 - **LuCI Frontend Boundary** (`frontend/`): XSS via untrusted UCI/conntrack/log strings or unintended privilege actions.
 - **CI / Release Supply Chain** (`.github/workflows/`): untrusted fork PR execution (`pull_request_target`) or release token exposure.
 

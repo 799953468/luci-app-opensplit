@@ -1,5 +1,7 @@
 include $(TOPDIR)/rules.mk
 
+LUCI_NAME:=luci-app-opensplit
+PKG_NAME:=luci-app-opensplit
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=1
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)

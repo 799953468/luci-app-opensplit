@@ -32,8 +32,9 @@ npm run build
 
 ## 代码结构约定 / Architecture Overview
 
-- `files/usr/lib/opensplit/` — 核心策略路由、nftables 集合管理、高通 PPE+NSS / NSS-ECM 硬件卸载兼容逻辑、GeoIP/GeoSite 规则更新与双栈健康守护（纯 POSIX `ash`）。
-- `files/usr/libexec/rpcd/opensplit` — `rpcd` ubus 后端接口（`status` / `nss_check` / `test_route` / `logs` / `telemetry` / `flows` / `update_geo` / `reload` 等）。
+- `opensplit/` — OpenWrt 核心包打包目录（`opensplit/Makefile` 与 `opensplit/files/`）。
+- `opensplit/files/usr/lib/opensplit/` — 核心策略路由、nftables 集合管理、高通 PPE+NSS / NSS-ECM 硬件卸载兼容逻辑、GeoIP/GeoSite 规则更新与双栈健康守护（纯 POSIX `ash`）。
+- `opensplit/files/usr/libexec/rpcd/opensplit` — `rpcd` ubus 后端接口（`status` / `nss_check` / `test_route` / `logs` / `telemetry` / `flows` / `update_geo` / `reload` 等）。
 - `frontend/` — LuCI 现代前端源码，编译产物提交至 `luci-app-opensplit/htdocs/luci-static/resources/opensplit/`（零外部 CDN/字体依赖，适配离线路由器局域网与 Light DOM `.opensplit-ui-scope` 作用域隔离）。
 - `luci-app-opensplit/` — OpenWrt LuCI 打包目录（菜单 `menu.d`、权限 `acl.d`、视图入口与编译产物）。
 - `scripts/` — 本地与远程 SSH 部署/卸载脚本（`install.sh` / `uninstall.sh`）。

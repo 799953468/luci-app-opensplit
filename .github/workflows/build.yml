@@ -238,7 +238,7 @@ jobs:
           set -euo pipefail
           SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${PKG_FORMAT}/sdk"
           mkdir -p "${SDK_DIR}/package/opensplit" "${SDK_DIR}/package/luci-app-opensplit"
-          cp -a "${GITHUB_WORKSPACE}/Makefile" "${GITHUB_WORKSPACE}/files" "${SDK_DIR}/package/opensplit/"
+          cp -a "${GITHUB_WORKSPACE}/opensplit/." "${SDK_DIR}/package/opensplit/"
           cp -a "${GITHUB_WORKSPACE}/luci-app-opensplit/." "${SDK_DIR}/package/luci-app-opensplit/"
 
           # If building a release tag (e.g. v1.2.3), sync PKG_VERSION cleanly without 'v' prefix

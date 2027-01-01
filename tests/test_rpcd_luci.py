@@ -18,7 +18,7 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
     """Tests rpcd methods, input-injection defense, LuCI contracts, and Makefile/install alignment."""
 
     def _call_rpcd(self, sb: SandboxEnv, action: str, method: str = "", payload: dict | None = None) -> tuple[int, str, str]:
-        rpcd_bin = to_posix_path(REPO_ROOT / "files" / "usr" / "libexec" / "rpcd" / "opensplit")
+        rpcd_bin = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "libexec" / "rpcd" / "opensplit")
         if action == "list":
             return sb.run_bash(f'sh "{rpcd_bin}" list')
         stdin_text = json.dumps(payload or {})
@@ -309,46 +309,89 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
         self.assertIn("opensplit", entry.get("write", {}).get("uci", []))
 
     # ------------------------------------------------------------------
-    # 3. Packaging alignment: Makefile, luci-app-opensplit/Makefile, install.sh, uninstall.sh
+    # 3. Packaging alignment: opensplit/Makefile, luci-app-opensplit/Makefile, install.sh, uninstall.sh
     # ------------------------------------------------------------------
+    def test_openwrt_package_scan_layout(self) -> None:
+        """Verify repo layout avoids OpenWrt include/scan.awk $NF collisions in package/ and feeds/."""
+        self.assertFalse(
+            (REPO_ROOT / "Makefile").exists(),
+            "Repo root must not contain an OpenWrt package Makefile (collides with luci-app-opensplit in scan.awk)",
+        )
+
+        sig_re = re.compile(r"call (?:Build/DefaultTargets|BuildPackage|BuildContainer|BuildCompose|KernelPackage)")
+        pkg_makefiles = sorted(
+            p.relative_to(REPO_ROOT).as_posix()
+            for p in REPO_ROOT.rglob("Makefile")
+            if ".git" not in p.parts
+            and "node_modules" not in p.parts
+            and sig_re.search(p.read_text(encoding="utf-8", errors="replace"))
+        )
+        self.assertEqual(pkg_makefiles, ["luci-app-opensplit/Makefile", "opensplit/Makefile"])
+
+        # Simulate OpenWrt include/scan.mk + include/scan.awk when cloned to package/luci-app-opensplit
+        for clone_dir in ("luci-app-opensplit", "opensplit", "custom/luci-app-opensplit"):
+            pkgs: dict[str, str] = {}
+            for mk_rel in pkg_makefiles:
+                scanned = f"{clone_dir}/{mk_rel}"
+                self.assertTrue(scanned.endswith("/Makefile"))
+                pkg_dir = scanned[: -len("/Makefile")]
+                leaf = pkg_dir.split("/")[-1]
+                self.assertNotIn(leaf, pkgs, f"scan.awk $NF collision under package/{clone_dir}: {leaf}")
+                pkgs[leaf] = pkg_dir
+            self.assertEqual(set(pkgs.keys()), {"opensplit", "luci-app-opensplit"})
+
+        # Simulate OpenWrt scripts/feeds update scan (SCAN_DIR=feeds/opensplit)
+        feed_pkgs: dict[str, str] = {}
+        for mk_rel in pkg_makefiles:
+            # Mirrors: sed -e 's#^feeds/opensplit/##' -e 's#/Makefile:.*##'
+            self.assertIn("/", mk_rel, f"Feed package Makefile cannot sit at feed root: {mk_rel}")
+            pkg_dir = mk_rel[: -len("/Makefile")]
+            leaf = pkg_dir.split("/")[-1]
+            self.assertNotIn(leaf, feed_pkgs, f"scan.awk feed $NF collision: {leaf}")
+            feed_pkgs[leaf] = pkg_dir
+        self.assertEqual(set(feed_pkgs.keys()), {"opensplit", "luci-app-opensplit"})
+
     def test_makefile_and_scripts_file_alignment(self) -> None:
-        root_mk = REPO_ROOT / "Makefile"
+        core_mk = REPO_ROOT / "opensplit" / "Makefile"
+        core_files_dir = REPO_ROOT / "opensplit" / "files"
         luci_mk = REPO_ROOT / "luci-app-opensplit" / "Makefile"
         install_sh = REPO_ROOT / "scripts" / "install.sh"
         uninstall_sh = REPO_ROOT / "scripts" / "uninstall.sh"
 
-        for f in (root_mk, luci_mk, install_sh, uninstall_sh):
+        for f in (core_mk, luci_mk, install_sh, uninstall_sh):
             self.assertTrue(f.is_file(), f"Missing packaging file: {f}")
 
-        root_mk_text = root_mk.read_text(encoding="utf-8")
+        core_mk_text = core_mk.read_text(encoding="utf-8")
         luci_mk_text = luci_mk.read_text(encoding="utf-8")
         install_text = install_sh.read_text(encoding="utf-8")
         uninstall_text = uninstall_sh.read_text(encoding="utf-8")
 
-        # Every file under files/ MUST be referenced in root Makefile, install.sh, and uninstall.sh
+        # Every file under opensplit/files/ MUST be referenced in opensplit/Makefile, install.sh, and uninstall.sh
         actual_core_files = sorted(
-            p.relative_to(REPO_ROOT / "files").as_posix()
-            for p in (REPO_ROOT / "files").rglob("*")
+            p.relative_to(core_files_dir).as_posix()
+            for p in core_files_dir.rglob("*")
             if p.is_file()
         )
-        self.assertGreaterEqual(len(actual_core_files), 12, "Expected core files under files/")
+        self.assertGreaterEqual(len(actual_core_files), 12, "Expected core files under opensplit/files/")
 
         for rel in actual_core_files:
             with self.subTest(core_file=rel):
-                self.assertIn(rel, root_mk_text, f"Root Makefile missing file: files/{rel}")
+                self.assertIn(rel, core_mk_text, f"opensplit/Makefile missing file: opensplit/files/{rel}")
                 base = Path(rel).name
                 self.assertIn(base, install_text, f"scripts/install.sh missing file: {rel}")
                 self.assertIn(base, uninstall_text, f"scripts/uninstall.sh missing cleanup for: {rel}")
 
-        # Ensure root Makefile does not reference non-existent files under ./files/
-        for m in re.finditer(r"\./files/([A-Za-z0-9_./-]+)", root_mk_text):
+        # Ensure opensplit/Makefile does not reference non-existent files under ./files/
+        for m in re.finditer(r"\./files/([A-Za-z0-9_./-]+)", core_mk_text):
             ref = m.group(1)
             self.assertTrue(
-                (REPO_ROOT / "files" / ref).exists(),
-                f"Root Makefile references non-existent path: ./files/{ref}",
+                (core_files_dir / ref).exists(),
+                f"opensplit/Makefile references non-existent path: ./files/{ref}",
             )
 
         # Verify LuCI Makefile essentials
+        self.assertIn("LUCI_NAME:=luci-app-opensplit", luci_mk_text)
+        self.assertIn("PKG_NAME:=luci-app-opensplit", luci_mk_text)
         self.assertIn("luci.mk", luci_mk_text)
         self.assertIn("LUCI_PKGARCH:=all", luci_mk_text)
         self.assertIn("+opensplit", luci_mk_text)
