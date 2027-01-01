@@ -284,19 +284,19 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
 
         menu = json.loads(menu_path.read_text(encoding="utf-8"))
         views_dir = REPO_ROOT / "luci-app-opensplit" / "htdocs" / "luci-static" / "resources" / "view"
-        for key in (
-            "admin/network/opensplit",
-            "admin/network/opensplit/overview",
-            "admin/network/opensplit/general",
-            "admin/network/opensplit/gateways",
-            "admin/network/opensplit/rules",
-            "admin/network/opensplit/devices",
-        ):
-            self.assertIn(key, menu, f"Missing LuCI menu entry {key}")
-            action = menu[key].get("action", {})
-            if action.get("type") == "view":
-                view_file = views_dir / (action["path"] + ".js")
-                self.assertTrue(view_file.is_file(), f"Menu references missing view JS: {view_file}")
+        # Single view menu entry only — no child entries so LuCI does not render duplicate built-in tabs
+        self.assertEqual(list(menu.keys()), ["admin/network/opensplit"])
+        action = menu["admin/network/opensplit"].get("action", {})
+        self.assertEqual(action.get("type"), "view")
+        view_file = views_dir / (action["path"] + ".js")
+        self.assertTrue(view_file.is_file(), f"Menu references missing view JS: {view_file}")
+
+        # Verify bridge.js uses hash routing under admin/network/opensplit (no 404 on reload) and matches frontend/public/bridge.js
+        bridge_src = (REPO_ROOT / "frontend" / "public" / "bridge.js").read_text(encoding="utf-8")
+        bridge_out = (REPO_ROOT / "luci-app-opensplit" / "htdocs" / "luci-static" / "resources" / "opensplit" / "bridge.js").read_text(encoding="utf-8")
+        self.assertNotIn("admin/network/opensplit/", bridge_src)
+        self.assertNotIn("admin/network/opensplit/", bridge_out)
+        self.assertIn("L.url('admin/network/opensplit')", bridge_out)
 
         acl = json.loads(acl_path.read_text(encoding="utf-8"))
         self.assertIn("luci-app-opensplit", acl)

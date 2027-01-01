@@ -194,7 +194,11 @@ class TestStaticAndPortability(unittest.TestCase):
     def test_luci_js_syntax_and_i18n(self) -> None:
         js_dir = REPO_ROOT / "luci-app-opensplit" / "htdocs" / "luci-static" / "resources" / "view" / "opensplit"
         js_files = sorted(js_dir.glob("*.js")) if js_dir.is_dir() else []
-        self.assertGreaterEqual(len(js_files), 5, "Expected 5 LuCI JS views under view/opensplit/")
+        self.assertGreaterEqual(len(js_files), 1, "Expected LuCI JS view entry under view/opensplit/")
+        self.assertTrue((js_dir / "overview.js").is_file(), "Missing LuCI view entry overview.js")
+        bridge_js = REPO_ROOT / "luci-app-opensplit" / "htdocs" / "luci-static" / "resources" / "opensplit" / "bridge.js"
+        self.assertTrue(bridge_js.is_file(), "Missing LuCI bridge.js")
+        js_files = js_files + [bridge_js]
 
         # 1. Node syntax check on every JS view
         for jf in js_files:

@@ -138,15 +138,47 @@ function detectLuciDark() {
 	return false;
 }
 
+var VALID_PAGES = {
+	overview: true,
+	general: true,
+	gateways: true,
+	rules: true,
+	devices: true
+};
+
+function resolveInitialPage(fallbackPage) {
+	try {
+		if (typeof window !== 'undefined' && window.location) {
+			var hash = String(window.location.hash || '').replace(/^#\/?/, '').trim();
+			if (hash && VALID_PAGES[hash]) {
+				return hash;
+			}
+			if (typeof URLSearchParams === 'function' && window.location.search) {
+				var q = new URLSearchParams(window.location.search).get('page');
+				if (q && VALID_PAGES[q]) {
+					return q;
+				}
+			}
+		}
+	} catch (e) {
+		// Ignore location parsing errors
+	}
+	return (fallbackPage && VALID_PAGES[fallbackPage]) ? fallbackPage : 'overview';
+}
+
 function buildBridge(page) {
 	return {
-		page: page,
+		page: resolveInitialPage(page),
 		lang: detectLuciLang(),
 		isDark: detectLuciDark(),
 		navigate: function(nextPage) {
 			try {
 				if (window.history && typeof window.history.replaceState === 'function' && typeof L !== 'undefined' && typeof L.url === 'function') {
-					window.history.replaceState(null, '', L.url('admin/network/opensplit/' + nextPage));
+					var baseUrl = L.url('admin/network/opensplit');
+					var hash = (nextPage && VALID_PAGES[nextPage] && nextPage !== 'overview')
+						? ('#' + encodeURIComponent(nextPage))
+						: '';
+					window.history.replaceState(null, '', baseUrl + hash);
 				}
 			} catch (e) {
 				// Ignore history errors

@@ -82,13 +82,13 @@ OpenSplit/
 │   ├── htdocs/
 │   │   └── luci-static/
 │   │       └── resources/
+│   │           ├── opensplit/
+│   │           │   ├── bridge.js                       # [Owned: luci-dev] LuCI ubus/UCI bridge + SPA hash routing
+│   │           │   ├── opensplit-ui.js                 # [Owned: luci-dev] Pre-built React + HeroUI SPA bundle
+│   │           │   └── opensplit-ui.css                # [Owned: luci-dev] Pre-built Light-DOM scoped Tailwind v4 stylesheet
 │   │           └── view/
 │   │               └── opensplit/
-│   │                   ├── overview.js                 # [Owned: luci-dev] Dashboard: status, gateway health, NSS doctor, route tester, Geo update
-│   │                   ├── general.js                  # [Owned: luci-dev] Global settings form
-│   │                   ├── gateways.js                 # [Owned: luci-dev] Bypass gateways CRUD + probe settings
-│   │                   ├── rules.js                    # [Owned: luci-dev] Split-routing rules CRUD (GeoIP/GeoSite/custom)
-│   │                   └── devices.js                  # [Owned: luci-dev] Per-device direct bypass CRUD + live neighbor picker
+│   │                   └── overview.js                 # [Owned: luci-dev] Single LuCI SPA entry point (no duplicate LuCI tabs)
 │   └── po/
 │       ├── templates/
 │       │   └── opensplit.pot                           # [Owned: luci-dev] i18n template
@@ -821,12 +821,7 @@ Aggregate `status`: `"error"` if `summary.error > 0`, `"warn"` if `summary.warn 
 ### 11.2 LuCI Menu & ACL Paths
 
 - **Menu** (`/usr/share/luci/menu.d/luci-app-opensplit.json`):
-  - `admin/network/opensplit` (title: `OpenSplit`, order: `60`, firstchild)
-  - `admin/network/opensplit/overview` → `view: opensplit/overview` (order `10`)
-  - `admin/network/opensplit/general` → `view: opensplit/general` (order `20`)
-  - `admin/network/opensplit/gateways` → `view: opensplit/gateways` (order `30`)
-  - `admin/network/opensplit/rules` → `view: opensplit/rules` (order `40`)
-  - `admin/network/opensplit/devices` → `view: opensplit/devices` (order `50`)
+  - `admin/network/opensplit` → `view: opensplit/overview` (title: `OpenSplit`, order: `60`, single-entry SPA view; internal tabs sync via `#general` / `#gateways` / `#rules` / `#devices` URL hash so LuCI does not render a duplicate tab bar)
 - **ACL** (`/usr/share/rpcd/acl.d/luci-app-opensplit.json`):
   ```json
   {

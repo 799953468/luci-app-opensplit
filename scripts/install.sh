@@ -277,9 +277,11 @@ if [ "$do_luci" = "1" ]; then
 	install_file "${REPO_DIR}/luci-app-opensplit/root/usr/share/rpcd/acl.d/luci-app-opensplit.json" \
 		"${ROOT}/usr/share/rpcd/acl.d/luci-app-opensplit.json" 0644
 
-	for view_file in overview.js general.js gateways.js rules.js devices.js; do
-		install_file "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/view/opensplit/${view_file}" \
-			"${ROOT}/www/luci-static/resources/view/opensplit/${view_file}" 0644
+	install_file "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/view/opensplit/overview.js" \
+		"${ROOT}/www/luci-static/resources/view/opensplit/overview.js" 0644
+	# Clean up legacy per-tab view wrappers removed after switching to single-view SPA menu
+	for legacy_view in general.js gateways.js rules.js devices.js; do
+		rm -f "${ROOT}/www/luci-static/resources/view/opensplit/${legacy_view}"
 	done
 	for asset_file in bridge.js opensplit-ui.js opensplit-ui.css; do
 		if [ -f "${REPO_DIR}/luci-app-opensplit/htdocs/luci-static/resources/opensplit/${asset_file}" ]; then
