@@ -731,7 +731,15 @@ class TestCoreNftRouteNss(unittest.TestCase):
 
             m_act = re.search(r"chain\s+action_direct\s*\{(.*?)\n\s*\}", full_nft, re.S)
             self.assertIsNotNone(m_act)
+            self.assertIn("ct state != invalid ct mark set (ct mark & 0xff00ffff)", m_act.group(1))
             self.assertIn("meta mark set (meta mark & 0xff00ffff)", m_act.group(1))
+            # Guard against NFT_BREAK when ct == NULL (single-arm ct state invalid):
+            # ct mark update and meta mark + accept MUST be separate rules
+            m_gw = re.search(r"chain\s+mark_gw_main\s*\{(.*?)\n\s*\}", full_nft, re.S)
+            self.assertIsNotNone(m_gw)
+            for line in m_gw.group(1).splitlines():
+                if "accept" in line:
+                    self.assertNotIn("ct mark", line, f"accept rule must not read ct mark directly: {line}")
 
             # Reload must flush stale proxy-marked conntrack flows for bypass devices (both static IP and MAC-resolved IPv4/IPv6)
             sb.clear_mock_log()
@@ -742,6 +750,48 @@ class TestCoreNftRouteNss(unittest.TestCase):
             self.assertRegex(log_text, r"conntrack -f ipv4 -D -s 192\.168\.1\.201 --mark 0x00010000/0x00ff0000")
             self.assertRegex(log_text, r"conntrack -f ipv6 -D -s fd00:1::200 --mark 0x00010000/0x00ff0000")
             self.assertRegex(log_text, r"conntrack -f ipv6 -D -s 240e:3b4:1234:5600::201 --mark 0x00010000/0x00ff0000")
+
+    def test_bridge_slave_gateway_iface_resolves_to_master_bridge(self) -> None:
+        """Gateway iface enslaved to br-lan (e.g. lan4) must auto-resolve to br-lan and single-arm."""
+        import os
+
+        if os.name != "posix":
+            self.skipTest("Symlinked sysfs bridge master fixture requires POSIX")
+
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # Make lan4 a bridge slave of br-lan inside mock sysfs
+            net_dir = sb.sys_root / "sys" / "class" / "net"
+            (net_dir / "br-lan" / "bridge").mkdir(parents=True, exist_ok=True)
+            (net_dir / "lan4" / "brport").mkdir(parents=True, exist_ok=True)
+            (net_dir / "lan4" / "master").symlink_to("../br-lan")
+
+            # Change gw_main to use lan4 (a bridge port of br-lan) with topology=auto
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace("\toption topology 'dedicated'\n", "\toption topology 'auto'\n", 1)
+            uci_txt = uci_txt.replace("\toption ipv4 '10.10.10.2'\n", "\toption ipv4 '192.168.31.202'\n")
+            uci_txt = uci_txt.replace("\toption ipv6 'fe80::2e0:4cff:fe68:1234'\n", "\toption ipv6 ''\n")
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+            self.assertIn("bridge port of 'br-lan'", err)
+
+            # Route table 201 must target dev br-lan (not dead/enslaved dev lan4)
+            log_text = "\n".join(sb.read_mock_log())
+            self.assertRegex(log_text, r"ip -4 route replace default via 192\.168\.31\.202 dev br-lan")
+            self.assertNotRegex(log_text, r"ip -4 route replace default via 192\.168\.31\.202 dev lan4")
+
+            # Single-arm topology must be activated (sysctl guard + single_arm_ifaces)
+            sysctl_conf = sb.sys_root / "etc" / "sysctl.d" / "90-opensplit.conf"
+            self.assertTrue(sysctl_conf.is_file(), "Expected single-arm sysctl guard for br-lan")
+            self.assertIn("send_redirects = 0", sysctl_conf.read_text(encoding="utf-8"))
+            nft_script = sb.read_nft_applies()[-1]
+            self.assertIn('"br-lan"', nft_script)
 
 
 if __name__ == "__main__":

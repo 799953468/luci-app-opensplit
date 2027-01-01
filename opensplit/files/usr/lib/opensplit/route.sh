@@ -384,11 +384,37 @@ _list_v6_candidates_from_mac() {
 #   ROUTE_RES_MAC         Resolved lowercase MAC (preserves input mac if given)
 #   ROUTE_RES_SCOPE       "link-local" | "ula" | "global" | ""
 #   ROUTE_RES_CANDIDATES  Newline-separated list of all candidate IPv6 addresses
+# If a Linux netdev is enslaved to a bridge (e.g. lan4 inside br-lan), resolve and
+# print the L3 bridge master interface name (e.g. br-lan); returns 1 otherwise.
+_resolve_bridge_master() {
+	_bm_if="$1"
+	[ -n "$_bm_if" ] || return 1
+	_bm_path="${SYS_ROOT}/sys/class/net/${_bm_if}/master"
+	if [ -L "$_bm_path" ]; then
+		_bm_tgt="$(readlink "$_bm_path" 2>/dev/null || true)"
+		_bm_dev="$(basename "$_bm_tgt" 2>/dev/null || true)"
+		if [ -n "$_bm_dev" ] && [ "$_bm_dev" != "$_bm_if" ] && is_valid_iface "$_bm_dev"; then
+			if [ -d "${SYS_ROOT}/sys/class/net/${_bm_if}/brport" ] || [ -d "${SYS_ROOT}/sys/class/net/${_bm_dev}/bridge" ]; then
+				printf '%s\n' "$_bm_dev"
+				return 0
+			fi
+		fi
+	fi
+	return 1
+}
+
 route_resolve_gw_ipv6_from_ipv4() {
 	_r_ipv4="$1"
 	_r_dev="${2:-}"
 	_r_mac="${3:-}"
 	_r_active="${4:-0}"
+
+	if [ -n "$_r_dev" ]; then
+		_r_master="$(_resolve_bridge_master "$_r_dev" || true)"
+		if [ -n "$_r_master" ]; then
+			_r_dev="$_r_master"
+		fi
+	fi
 
 	ROUTE_RES_IPV6=""
 	ROUTE_RES_DEV="$_r_dev"
@@ -709,6 +735,12 @@ route_load_gateways() {
 			if ! is_valid_iface "$_dev"; then
 				log_warn "Gateway $_gw resolved invalid iface '$_dev'"
 				_dev=""
+			else
+				_master_dev="$(_resolve_bridge_master "$_dev" || true)"
+				if [ -n "$_master_dev" ]; then
+					log_warn "Gateway $_gw iface '$_dev' is a bridge port of '$_master_dev'; using L3 bridge interface '$_master_dev'"
+					_dev="$_master_dev"
+				fi
 			fi
 		fi
 		_cfg_dev="$_dev"

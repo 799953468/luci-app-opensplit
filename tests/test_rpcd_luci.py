@@ -73,6 +73,22 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
             self.assertEqual(res.get("target"), "8.8.8.8")
             self.assertIn("effective_action", res)
 
+            # Even when gw_main has ipv6='auto' with no neighbor (causing log_warn on stderr),
+            # rpcd test_route must return pure JSON without stderr contamination.
+            uci_path = sb.uci_dir / "opensplit"
+            uci_orig = uci_path.read_text(encoding="utf-8")
+            uci_path.write_text(
+                re.sub(r"option ipv6 '[^']+'", "option ipv6 'auto'", uci_orig),
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = self._call_rpcd(sb, "call", "test_route", {"target": "8.8.8.8"})
+            self.assertEqual(rc, 0, f"rpcd test_route with warn failed:\n{out}\n{err}")
+            res_warn = json.loads(out)
+            self.assertEqual(res_warn.get("target"), "8.8.8.8")
+            self.assertNotIn("[opensplit][warn]", out)
+            uci_path.write_text(uci_orig, encoding="utf-8", newline="\n")
+
             # Malicious injection payloads MUST be rejected (not executed!)
             marker_file = sb.root / "pwned_marker"
             marker_posix = to_posix_path(marker_file)

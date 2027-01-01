@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_helpers import FIXTURES_DIR, SandboxEnv, to_posix_path
+from test_helpers import FIXTURES_DIR, REPO_ROOT, SandboxEnv, to_posix_path
 
 
 class TestGeoAndWatchdog(unittest.TestCase):
@@ -399,6 +399,9 @@ class TestGeoAndWatchdog(unittest.TestCase):
             # Priority 10 (cn_direct) owns shared.example.com -> routed to direct (#), NOT gw_main!
             self.assertRegex(conf_text, r"server=/[^\n]*shared\.example\.com[^\n]*/#")
             self.assertNotRegex(conf_text, r"server=/[^\n]*shared\.example\.com[^\n]*/10\.10\.10\.2#53")
+            # Non-overlapping direct-only domains (e.g. baidu.com) are omitted when default_policy=direct
+            # to keep dnsmasq RAM and startup time lean.
+            self.assertNotRegex(conf_text, r"server=/[^\n]*baidu\.com[^\n]*/")
 
     def test_dns_split_external_server_ip_rule_and_failover(self) -> None:
         with SandboxEnv(
@@ -504,6 +507,57 @@ class TestGeoAndWatchdog(unittest.TestCase):
             rc, out, err = sb.run_opensplit("reload")
             self.assertEqual(rc, 0, f"reload with dns_split=0 failed:\n{out}\n{err}")
             self.assertFalse(dns_conf.exists(), "91-opensplit-dns.conf should be removed when dns_split=0")
+
+    def test_dnsmasq_conf_permissions_and_restart_under_strict_umask(self) -> None:
+        """90/91 dnsmasq drop-ins must be 0644 (even under umask 0077) and trigger dnsmasq restart."""
+        import os
+        import stat
+
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # Create a mock /etc/init.d/dnsmasq inside sys_root to capture restart vs reload
+            init_d = sb.sys_root / "etc" / "init.d"
+            init_d.mkdir(parents=True, exist_ok=True)
+            dnsmasq_init = init_d / "dnsmasq"
+            init_log = sb.root / "dnsmasq_init.log"
+            dnsmasq_init.write_text(
+                f'#!/bin/sh\necho "dnsmasq-init $*" >> "{to_posix_path(init_log)}"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            dnsmasq_init.chmod(0o755)
+
+            cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
+            rc, out, err = sb.run_bash(f'umask 0077 && sh "{cli}" update-geo --force')
+            self.assertEqual(rc, 0, f"update-geo under umask 0077 failed:\n{out}\n{err}")
+
+            nft_conf = sb.dnsmasq_dir / "90-opensplit-geosite.conf"
+            dns_conf = sb.dnsmasq_dir / "91-opensplit-dns.conf"
+            self.assertTrue(nft_conf.is_file())
+            self.assertTrue(dns_conf.is_file())
+
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(nft_conf.stat().st_mode), 0o644)
+                self.assertEqual(stat.S_IMODE(dns_conf.stat().st_mode), 0o644)
+
+            actions = init_log.read_text(encoding="utf-8").splitlines() if init_log.exists() else []
+            self.assertIn("dnsmasq-init restart", actions)
+            self.assertNotIn("dnsmasq-init reload", actions)
+
+            # Simulate upgrading from broken 0600 drop-ins with identical content -> must self-heal to 0644 and restart
+            if os.name == "posix":
+                nft_conf.chmod(0o600)
+                dns_conf.chmod(0o600)
+                init_log.unlink()
+                rc, out, err = sb.run_bash(f'umask 0077 && sh "{cli}" reload')
+                self.assertEqual(rc, 0, f"reload self-heal failed:\n{out}\n{err}")
+                self.assertEqual(stat.S_IMODE(nft_conf.stat().st_mode), 0o644)
+                self.assertEqual(stat.S_IMODE(dns_conf.stat().st_mode), 0o644)
+                actions2 = init_log.read_text(encoding="utf-8").splitlines() if init_log.exists() else []
+                self.assertIn("dnsmasq-init restart", actions2)
 
 
 if __name__ == "__main__":

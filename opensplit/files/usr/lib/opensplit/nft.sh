@@ -99,8 +99,13 @@ _nft_emit_gw_chain_rules() {
 	else
 		_m4="$(gw_var "$_eff4" FWMARK)"
 		_c4="$(nft_gw_counter_name "$_eff4")"
-		printf '%s%smeta nfproto ipv4 meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter name "%s" accept\n' \
-			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m4" "$OPENSPLIT_CLEAR_MASK" "$_m4" "$_c4"
+		# Separate ct mark update from meta mark + accept: in single-arm asymmetric
+		# routing, packets can arrive with ct state invalid (ct == NULL), where reading
+		# 'ct mark' triggers NFT_BREAK and would otherwise abort before accept.
+		printf '%s%smeta nfproto ipv4 ct state != invalid ct mark set (ct mark & %s) | %s\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m4"
+		printf '%s%smeta nfproto ipv4 meta mark set (meta mark & %s) | %s counter name "%s" accept\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m4" "$_c4"
 	fi
 
 	# IPv6
@@ -110,8 +115,10 @@ _nft_emit_gw_chain_rules() {
 	else
 		_m6="$(gw_var "$_eff6" FWMARK)"
 		_c6="$(nft_gw_counter_name "$_eff6")"
-		printf '%s%smeta nfproto ipv6 meta mark set (meta mark & %s) | %s ct mark set (ct mark & %s) | %s counter name "%s" accept\n' \
-			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m6" "$OPENSPLIT_CLEAR_MASK" "$_m6" "$_c6"
+		printf '%s%smeta nfproto ipv6 ct state != invalid ct mark set (ct mark & %s) | %s\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m6"
+		printf '%s%smeta nfproto ipv6 meta mark set (meta mark & %s) | %s counter name "%s" accept\n' \
+			"$_indent" "$_prefix" "$OPENSPLIT_CLEAR_MASK" "$_m6" "$_c6"
 	fi
 }
 
@@ -536,7 +543,8 @@ EOF
 
     # --- Action Sub-Chains ---
     chain action_direct {
-        meta mark set (meta mark & ${OPENSPLIT_CLEAR_MASK}) ct mark set (ct mark & ${OPENSPLIT_CLEAR_MASK}) | ${OPENSPLIT_DIRECT_MARK} counter name "cnt_direct" accept
+        ct state != invalid ct mark set (ct mark & ${OPENSPLIT_CLEAR_MASK}) | ${OPENSPLIT_DIRECT_MARK}
+        meta mark set (meta mark & ${OPENSPLIT_CLEAR_MASK}) counter name "cnt_direct" accept
     }
 EOF
 

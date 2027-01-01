@@ -781,7 +781,7 @@ method_test_route() {
 		set -- "$@" --proto "${proto}"
 	fi
 
-	out="$("${cli_bin}" "$@" 2>&1)"
+	out="$(OPENSPLIT_LOG_STDERR=0 "${cli_bin}" "$@" 2>/dev/null)"
 	rc=$?
 	if [ "${rc}" -eq 0 ] && is_json_object "${out}"; then
 		printf '%s\n' "${out}"
@@ -832,7 +832,7 @@ method_resolve_gateway_v6() {
 		set -- "$@" --mac "${mac}"
 	fi
 
-	out="$("${cli_bin}" "$@" 2>&1)"
+	out="$(OPENSPLIT_LOG_STDERR=0 "${cli_bin}" "$@" 2>/dev/null)"
 	rc=$?
 	if is_json_object "${out}"; then
 		printf '%s\n' "${out}"
