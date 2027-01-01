@@ -392,6 +392,8 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
         # Verify LuCI Makefile essentials
         self.assertIn("LUCI_NAME:=luci-app-opensplit", luci_mk_text)
         self.assertIn("PKG_NAME:=luci-app-opensplit", luci_mk_text)
+        self.assertIn("LUCI_MINIFY_CSS:=0", luci_mk_text)
+        self.assertIn("LUCI_MINIFY_JS:=0", luci_mk_text)
         self.assertIn("luci.mk", luci_mk_text)
         self.assertIn("LUCI_PKGARCH:=all", luci_mk_text)
         self.assertIn("+opensplit", luci_mk_text)

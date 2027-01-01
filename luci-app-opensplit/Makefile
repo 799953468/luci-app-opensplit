@@ -11,6 +11,9 @@ LUCI_DESCRIPTION:=Web interface for OpenSplit L3 PBR gateway split-routing with 
 LUCI_DEPENDS:=+opensplit +luci-base +conntrack
 LUCI_PKGARCH:=all
 LUCI_URL:=https://github.com/799953468/luci-app-opensplit
+# Pre-minified by Vite (Tailwind v4 @property/color-mix + ES2022); OpenWrt csstidy/jsmin strips modern CSS & mutates JS
+LUCI_MINIFY_CSS:=0
+LUCI_MINIFY_JS:=0
 
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=OpenSplit Contributors
