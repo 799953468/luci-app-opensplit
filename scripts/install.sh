@@ -235,7 +235,7 @@ ROOT="${INSTALL_ROOT}"
 log_info "Installing OpenSplit core files into '${ROOT:-/}'..."
 
 # Config file (preserve existing unless --force-config)
-mkdir -p "${ROOT}/etc/config" "${ROOT}/etc/opensplit"
+mkdir -p "${ROOT}/etc/config" "${ROOT}/etc/opensplit/geo"
 if [ -f "${ROOT}/etc/config/opensplit" ] && [ "$FORCE_CONFIG" != "1" ]; then
 	log_info "Preserving existing ${ROOT}/etc/config/opensplit (saving template as opensplit.new)"
 	install_file "${REPO_DIR}/opensplit/files/etc/config/opensplit" "${ROOT}/etc/config/opensplit.new" 0644
@@ -317,6 +317,9 @@ fi
 
 # Live router post-install actions
 if [ -z "$INSTALL_ROOT" ]; then
+	if [ -x /etc/init.d/opensplit ]; then
+		/etc/init.d/opensplit enable >/dev/null 2>&1 || true
+	fi
 	if [ -x /etc/init.d/rpcd ]; then
 		/etc/init.d/rpcd reload >/dev/null 2>&1 || true
 	fi

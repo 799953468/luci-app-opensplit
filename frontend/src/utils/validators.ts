@@ -88,6 +88,16 @@ export function isValidMac(val: string | undefined | null): boolean {
   return /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test((val || "").trim());
 }
 
+export function isValidGeoDir(val: string | undefined | null): boolean {
+  const s = (val || "").trim();
+  if (!s || s.length > 255) return false;
+  if (!s.startsWith("/")) return false;
+  if (/[^a-zA-Z0-9/_.-]/.test(s)) return false;
+  if (/(^|\/)\.\.(\/|$)/.test(s)) return false;
+  const trimmed = s.replace(/\/+$/, "");
+  return trimmed.length > 0;
+}
+
 export function isValidDnsServer(val: string | undefined | null): boolean {
   const s = (val || "").trim();
   if (!s) {

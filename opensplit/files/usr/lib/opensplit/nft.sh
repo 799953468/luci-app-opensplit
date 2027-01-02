@@ -759,8 +759,18 @@ v6|ip6 daddr @rule_${_sr}_dom_v6
 		done
 	done
 
-	# --- 7. Default Policy ---
-	printf '\n        # 7. Default policy (%s)\n' "$OPENSPLIT_DEFAULT_POLICY"
+	# --- 7b. Fake-IP Fallback (RFC 2544 198.18.0.0/15 — never WAN-routable) ---
+	# Protects LAN clients holding cached Fake-IPs across table reloads / DNS cache hits.
+	if [ "$OPENSPLIT_DEFAULT_POLICY" = "direct" ] || [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED)" != "1" ]; then
+		_fakeip_gw="$(route_find_primary_v4_gateway)"
+		if [ -n "$_fakeip_gw" ]; then
+			printf '\n        # 7b. Fake-IP fallback (198.18.0.0/15 -> %s)\n' "$_fakeip_gw"
+			printf '        ip daddr 198.18.0.0/15 jump %s\n' "$(nft_gw_chain_name "$_fakeip_gw")"
+		fi
+	fi
+
+	# --- 8. Default Policy ---
+	printf '\n        # 8. Default policy (%s)\n' "$OPENSPLIT_DEFAULT_POLICY"
 	if [ "$OPENSPLIT_DEFAULT_POLICY" != "direct" ] && [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED)" = "1" ]; then
 		printf '        jump %s\n' "$(nft_gw_chain_name "$OPENSPLIT_DEFAULT_POLICY")"
 	else

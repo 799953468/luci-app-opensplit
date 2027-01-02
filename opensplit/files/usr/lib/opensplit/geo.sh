@@ -27,7 +27,15 @@ if [ -f "${OPENSPLIT_LIB_DIR}/common.sh" ]; then
 else
 	# Minimal standalone fallback if geo.sh is sourced without common.sh
 	OPENSPLIT_STATE_DIR="${OPENSPLIT_STATE_DIR:-/var/run/opensplit}"
-	OPENSPLIT_GEO_DIR="${OPENSPLIT_GEO_DIR:-/var/lib/opensplit/geo}"
+	OPENSPLIT_DEFAULT_GEO_DIR="/etc/opensplit/geo"
+	if [ -z "${_OPENSPLIT_GEO_DIR_FROM_ENV:-}" ]; then
+		if [ -n "${OPENSPLIT_GEO_DIR:-}" ]; then
+			_OPENSPLIT_GEO_DIR_FROM_ENV=1
+		else
+			_OPENSPLIT_GEO_DIR_FROM_ENV=0
+		fi
+	fi
+	OPENSPLIT_GEO_DIR="${OPENSPLIT_GEO_DIR:-$OPENSPLIT_DEFAULT_GEO_DIR}"
 	OPENSPLIT_SYS_ROOT="${OPENSPLIT_SYS_ROOT:-/}"
 	OPENSPLIT_UCI_CONF_DIR="${OPENSPLIT_UCI_CONF_DIR:-/etc/config}"
 	OPENSPLIT_DNSMASQ_DIR="${OPENSPLIT_DNSMASQ_DIR:-}"
@@ -124,12 +132,36 @@ else
 				;;
 		esac
 	}
+	is_valid_geo_dir() {
+		_gd="$1"
+		[ -n "$_gd" ] && [ "${#_gd}" -le 255 ] || return 1
+		case "$_gd" in /*) ;; *) return 1 ;; esac
+		case "$_gd" in *[!a-zA-Z0-9/_.-]*) return 1 ;; esac
+		case "$_gd" in */..|*/../*) return 1 ;; esac
+		while [ "$_gd" != "/" ] && [ "${_gd%/}" != "$_gd" ]; do _gd="${_gd%/}"; done
+		[ "$_gd" != "/" ] && [ -n "$_gd" ]
+	}
+	opensplit_load_geo_dir() {
+		[ "${_OPENSPLIT_GEO_DIR_FROM_ENV:-0}" = "1" ] && return 0
+		_cfg_geo_dir="$(uci_get_option opensplit main geo_dir "")"
+		if [ -n "$_cfg_geo_dir" ] && is_valid_geo_dir "$_cfg_geo_dir"; then
+			while [ "$_cfg_geo_dir" != "/" ] && [ "${_cfg_geo_dir%/}" != "$_cfg_geo_dir" ]; do
+				_cfg_geo_dir="${_cfg_geo_dir%/}"
+			done
+			OPENSPLIT_GEO_DIR="$_cfg_geo_dir"
+			return 0
+		fi
+		OPENSPLIT_GEO_DIR="$OPENSPLIT_DEFAULT_GEO_DIR"
+	}
+	opensplit_load_geo_dir
 fi
 
 # Download tunables (overridable in tests)
 OPENSPLIT_GEO_TIMEOUT="${OPENSPLIT_GEO_TIMEOUT:-30}"
 OPENSPLIT_GEO_RETRIES="${OPENSPLIT_GEO_RETRIES:-3}"
 OPENSPLIT_GEO_RETRY_DELAY="${OPENSPLIT_GEO_RETRY_DELAY:-1}"
+_GEO_LAST_FETCH_ERR=""
+_GEO_STICKY_BASE=""
 
 # ------------------------------------------------------------------------------
 # Tag Sanitization & Set Naming
@@ -168,80 +200,195 @@ geo_get_mirror() {
 	uci_get_option opensplit main geo_mirror "jsdelivr"
 }
 
-geo_mirror_base_url() {
-	_mirror="${1:-$(geo_get_mirror)}"
-	case "$_mirror" in
+_geo_mirror_bases() {
+	_gm_mirror="${1:-$(geo_get_mirror)}"
+	case "$_gm_mirror" in
 		github)
-			printf '%s\n' "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo"
+			printf '%s\n' \
+				"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo"
 			;;
 		jsdelivr)
-			printf '%s\n' "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo"
+			printf '%s\n' \
+				"https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo"
 			;;
 		ghproxy)
-			printf '%s\n' "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo"
+			printf '%s\n' \
+				"https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo" \
+				"https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo" \
+				"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo"
 			;;
 		custom)
-			_custom="$(uci_get_option opensplit main geo_custom_base_url "")"
-			printf '%s\n' "${_custom%/}"
+			_gm_custom="$(uci_get_option opensplit main geo_custom_base_url "")"
+			if [ -n "$_gm_custom" ]; then
+				printf '%s\n' "${_gm_custom%/}"
+			fi
 			;;
 		*)
-			log_warn "Unknown geo_mirror '${_mirror}', falling back to jsdelivr"
-			printf '%s\n' "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo"
+			log_warn "Unknown geo_mirror '${_gm_mirror}', falling back to jsdelivr"
+			_geo_mirror_bases "jsdelivr"
 			;;
 	esac
+}
+
+geo_mirror_base_url() {
+	_geo_mirror_bases "${1:-$(geo_get_mirror)}" | head -n 1
+}
+
+_geo_url_encode_bang() {
+	printf '%s\n' "$1" | sed 's/!/%21/g'
+}
+
+# Print ordered, deduplicated candidate download URLs for (type, raw_tag).
+# Built-in public mirrors automatically cascade across independent CDN/proxy
+# providers (jsDelivr CDN -> Cloudflare jsDelivr -> GH-Proxy -> Fastly/GCore ->
+# GitHub Raw), plus %21-encoded variants for tags containing '!' (e.g. geolocation-!cn).
+# Explicit custom mirrors stay strictly on the configured base URL.
+geo_resolve_candidate_urls() {
+	_rc_type="$1"
+	_rc_raw="$2"
+
+	case "$_rc_raw" in
+		file:*)
+			return 0
+			;;
+		url:*)
+			_rc_u="${_rc_raw#url:}"
+			printf '%s\n' "$_rc_u"
+			case "$_rc_u" in
+				*!*)
+					_rc_enc="$(_geo_url_encode_bang "$_rc_u")"
+					[ "$_rc_enc" != "$_rc_u" ] && printf '%s\n' "$_rc_enc"
+					;;
+			esac
+			return 0
+			;;
+		http://*|https://*)
+			printf '%s\n' "$_rc_raw"
+			case "$_rc_raw" in
+				*!*)
+					_rc_enc="$(_geo_url_encode_bang "$_rc_raw")"
+					[ "$_rc_enc" != "$_rc_raw" ] && printf '%s\n' "$_rc_enc"
+					;;
+			esac
+			return 0
+			;;
+	esac
+
+	case "$_rc_type" in
+		geoip|geosite) ;;
+		*) return 1 ;;
+	esac
+
+	_rc_mirror="$(geo_get_mirror)"
+	_rc_bases="$(_geo_mirror_bases "$_rc_mirror")"
+	if [ -z "$_rc_bases" ]; then
+		if [ "$_rc_mirror" = "custom" ]; then
+			log_error "geo_custom_base_url is empty while geo_mirror='custom'"
+		fi
+		return 1
+	fi
+
+	_rc_has_bang=0
+	_rc_enc_raw="$_rc_raw"
+	case "$_rc_raw" in
+		*!*)
+			_rc_has_bang=1
+			_rc_enc_raw="$(_geo_url_encode_bang "$_rc_raw")"
+			;;
+	esac
+
+	(
+		# Prefer a mirror base that already succeeded earlier in this update run
+		if [ "$_rc_mirror" != "custom" ] && [ -n "${_GEO_STICKY_BASE:-}" ]; then
+			printf '%s/%s/%s.list\n' "$_GEO_STICKY_BASE" "$_rc_type" "$_rc_raw"
+			if [ "$_rc_has_bang" = "1" ]; then
+				printf '%s/%s/%s.list\n' "$_GEO_STICKY_BASE" "$_rc_type" "$_rc_enc_raw"
+			fi
+		fi
+
+		_rc_first_base=""
+		_rc_old_ifs="$IFS"
+		IFS='
+'
+		for _rc_b in $_rc_bases; do
+			IFS="$_rc_old_ifs"
+			[ -n "$_rc_b" ] || continue
+			if [ -z "$_rc_first_base" ]; then
+				_rc_first_base="$_rc_b"
+			fi
+			printf '%s/%s/%s.list\n' "$_rc_b" "$_rc_type" "$_rc_raw"
+		done
+		IFS="$_rc_old_ifs"
+
+		# Fallback with percent-encoded '%21' if a proxy/WAF/client rejects literal '!'
+		if [ "$_rc_has_bang" = "1" ]; then
+			if [ -n "$_rc_first_base" ]; then
+				printf '%s/%s/%s.list\n' "$_rc_first_base" "$_rc_type" "$_rc_enc_raw"
+			fi
+			if [ "$_rc_mirror" != "custom" ]; then
+				printf 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/%s/%s.list\n' "$_rc_type" "$_rc_enc_raw"
+				printf 'https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/%s/%s.list\n' "$_rc_type" "$_rc_enc_raw"
+			fi
+		fi
+
+		# Secondary upstream GeoIP source (Loyalsoldier) when MetaCubeX mirrors fail or lack a tag
+		if [ "$_rc_type" = "geoip" ] && [ "$_rc_mirror" != "custom" ]; then
+			printf 'https://testingcf.jsdelivr.net/gh/Loyalsoldier/geoip@release/text/%s.txt\n' "$_rc_raw"
+			printf 'https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/text/%s.txt\n' "$_rc_raw"
+			printf 'https://gh-proxy.com/https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/%s.txt\n' "$_rc_raw"
+		fi
+	) | awk 'NF > 0 && !seen[$0]++'
 }
 
 # Resolve download URL for (type, raw_tag, is_fallback)
 # Returns empty string for file: sources (handled directly from filesystem).
 geo_resolve_url() {
-	_type="$1"
-	_raw="$2"
-	_fallback="${3:-0}"
+	_ru_type="$1"
+	_ru_raw="$2"
+	_ru_fallback="${3:-0}"
 
-	case "$_raw" in
+	case "$_ru_raw" in
 		file:*)
 			return 0
 			;;
 		url:*)
-			if [ "$_fallback" = "1" ]; then
+			if [ "$_ru_fallback" = "1" ]; then
 				return 0
 			fi
-			printf '%s\n' "${_raw#url:}"
+			printf '%s\n' "${_ru_raw#url:}"
 			return 0
 			;;
 		http://*|https://*)
-			if [ "$_fallback" = "1" ]; then
+			if [ "$_ru_fallback" = "1" ]; then
 				return 0
 			fi
-			printf '%s\n' "$_raw"
+			printf '%s\n' "$_ru_raw"
 			return 0
 			;;
 	esac
 
-	if [ "$_fallback" = "1" ]; then
-		if [ "$_type" = "geoip" ]; then
-			printf 'https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/text/%s.txt\n' "$_raw"
-		fi
+	if [ "$_ru_fallback" = "1" ]; then
+		geo_resolve_candidate_urls "$_ru_type" "$_ru_raw" | sed -n '2p'
 		return 0
 	fi
 
-	_base="$(geo_mirror_base_url)"
-	if [ -z "$_base" ]; then
-		log_error "geo_custom_base_url is empty while geo_mirror='custom'"
-		return 1
-	fi
-
-	case "$_type" in
-		geoip)
-			printf '%s/geoip/%s.list\n' "$_base" "$_raw"
-			;;
-		geosite)
-			printf '%s/geosite/%s.list\n' "$_base" "$_raw"
-			;;
-		*)
-			return 1
-			;;
-	esac
+	geo_resolve_candidate_urls "$_ru_type" "$_ru_raw" | sed -n '1p'
 }
 
 # Resolve local filesystem path for file:/path reference (SYS_ROOT aware)
@@ -263,60 +410,236 @@ _geo_resolve_local_file() {
 # HTTP Fetcher with Retries & Timeouts (curl / uclient-fetch / wget)
 # ------------------------------------------------------------------------------
 
-geo_fetch_url() {
-	_url="$1"
-	_dest="$2"
-	_timeout="${OPENSPLIT_GEO_TIMEOUT:-30}"
-	_retries="${OPENSPLIT_GEO_RETRIES:-3}"
-	_delay="${OPENSPLIT_GEO_RETRY_DELAY:-1}"
-	_connect_timeout="$_timeout"
-	if [ "$_connect_timeout" -gt 10 ]; then
-		_connect_timeout=10
-	fi
+# Return 0 if file looks empty or like an HTML/XML/JSON error page (e.g. CDN/proxy block page with HTTP 200)
+_geo_is_error_page() {
+	[ -r "$1" ] || return 0
+	awk '
+	BEGIN { is_err = 1; seen = 0 }
+	{
+		line = $0
+		sub(/\r$/, "", line)
+		gsub(/^[ \t]+/, "", line)
+		if (line == "") next
+		seen = 1
+		low = tolower(line)
+		if (low ~ /^<!doctype[ \t]+html/ \
+			|| low ~ /^<html/ \
+			|| low ~ /^<\?xml/ \
+			|| low ~ /^<head/ \
+			|| low ~ /^<title/ \
+			|| low ~ /^\{[ \t]*"(error|message|status|code)"/) {
+			is_err = 1
+		} else {
+			is_err = 0
+		}
+		exit
+	}
+	END {
+		if (!seen) is_err = 1
+		exit (is_err ? 0 : 1)
+	}
+	' "$1" 2>/dev/null
+}
 
-	_tool=""
+# Resolve a URL hostname to a public IPv4 via direct WAN DNS (bypassing Fake-IP 198.18.0.0/15
+# when the bypass gateway is down, stopped, or rejects router-originated Fake-IP connections).
+_geo_resolve_host_direct_v4() {
+	_gd_host="$1"
+	[ -n "$_gd_host" ] || return 1
+	case "$_gd_host" in
+		*[!a-zA-Z0-9.-]*|*:*|"") return 1 ;;
+	esac
+	# Skip literal IPv4 addresses
+	if printf '%s\n' "$_gd_host" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { exit 0 } { exit 1 }'; then
+		return 1
+	fi
+	command -v nslookup >/dev/null 2>&1 || return 1
+	command -v geo_resolve_direct_dns >/dev/null 2>&1 || return 1
+
+	_gd_dns_ip="$(geo_resolve_direct_dns 2>/dev/null | awk '
+		{
+			ip = $1
+			sub(/#.*$/, "", ip)
+			sub(/%.*$/, "", ip)
+			if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+				print ip
+				exit
+			}
+		}' || true)"
+	[ -n "$_gd_dns_ip" ] || return 1
+
+	_gd_out="$(nslookup -timeout=3 "$_gd_host" "$_gd_dns_ip" 2>&1 || true)"
+	case "$_gd_out" in
+		*[Uu]nrecognized*|*[Ii]nvalid*|*[Uu]sage:*)
+			_gd_out="$(nslookup "$_gd_host" "$_gd_dns_ip" 2>&1 || true)"
+			;;
+	esac
+	[ -n "$_gd_out" ] || return 1
+
+	_gd_ip="$(printf '%s\n' "$_gd_out" | awk '
+		/^Name:/ { in_ans = 1; next }
+		in_ans && /^Address/ {
+			for (i = 2; i <= NF; i++) {
+				ip = $i
+				sub(/:[0-9]+$/, "", ip)
+				if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+					split(ip, o, ".")
+					if (o[1] + 0 == 0 || o[1] + 0 == 10 || o[1] + 0 == 127 || o[1] + 0 >= 224) continue
+					if (o[1] + 0 == 169 && o[2] + 0 == 254) continue
+					if (o[1] + 0 == 172 && o[2] + 0 >= 16 && o[2] + 0 <= 31) continue
+					if (o[1] + 0 == 192 && o[2] + 0 == 168) continue
+					if (o[1] + 0 == 198 && (o[2] + 0 == 18 || o[2] + 0 == 19)) continue
+					print ip
+					exit 0
+				}
+			}
+		}' 2>/dev/null || true)"
+	if [ -n "$_gd_ip" ]; then
+		printf '%s\n' "$_gd_ip"
+		return 0
+	fi
+	return 1
+}
+
+# Fetch URL ($1) into destination file ($2) with optional retry limit ($3).
+# On retry #2, switches to IPv4 + HTTP/1.1 (curl) or IPv4 (uclient-fetch/wget) to bypass
+# ISP IPv6 routing/MTU blackholes and HTTP/2 stream resets, and resolves directly via WAN DNS
+# if the primary attempt hit a network/Fake-IP timeout; captures concise failure reason in _GEO_LAST_FETCH_ERR.
+geo_fetch_url() {
+	_gf_url="$1"
+	_gf_dest="$2"
+	_gf_timeout="${OPENSPLIT_GEO_TIMEOUT:-30}"
+	_gf_retries="${3:-${OPENSPLIT_GEO_RETRIES:-3}}"
+	_gf_delay="${OPENSPLIT_GEO_RETRY_DELAY:-1}"
+	_gf_conn_timeout="$_gf_timeout"
+	if [ "$_gf_conn_timeout" -gt 10 ]; then
+		_gf_conn_timeout=10
+	fi
+	_GEO_LAST_FETCH_ERR=""
+
+	_gf_tool=""
 	if command -v curl >/dev/null 2>&1; then
-		_tool="curl"
+		_gf_tool="curl"
 	elif command -v uclient-fetch >/dev/null 2>&1; then
-		_tool="uclient-fetch"
+		_gf_tool="uclient-fetch"
 	elif command -v wget >/dev/null 2>&1; then
-		_tool="wget"
+		_gf_tool="wget"
 	else
+		_GEO_LAST_FETCH_ERR="no HTTP client found (need curl, uclient-fetch, or wget)"
 		log_error "No HTTP client found (need curl, uclient-fetch, or wget)"
 		return 1
 	fi
 
-	_attempt=1
-	while [ "$_attempt" -le "$_retries" ]; do
-		rm -f "$_dest" 2>/dev/null || true
-		_rc=1
-		case "$_tool" in
+	# Parse scheme/host/port once for optional direct-DNS --resolve fallback on curl retry #2
+	_gf_port="443"
+	case "$_gf_url" in
+		http://*) _gf_port="80" ;;
+	esac
+	_gf_hostport="${_gf_url#*://}"
+	_gf_hostport="${_gf_hostport%%/*}"
+	_gf_host="$_gf_hostport"
+	case "$_gf_hostport" in
+		\[*\]:*)
+			_gf_host=""
+			;;
+		*:*)
+			_gf_host="${_gf_hostport%%:*}"
+			_gf_port="${_gf_hostport##*:}"
+			;;
+	esac
+
+	_gf_attempt=1
+	_gf_prev_rc=0
+	while [ "$_gf_attempt" -le "$_gf_retries" ]; do
+		rm -f "$_gf_dest" 2>/dev/null || true
+		_gf_rc=1
+		_gf_err=""
+		case "$_gf_tool" in
 			curl)
-				curl -fsSL --connect-timeout "$_connect_timeout" --max-time "$_timeout" -o "$_dest" "$_url" 2>/dev/null
-				_rc=$?
+				if [ "$_gf_attempt" -eq 1 ]; then
+					_gf_err="$(curl -fsSLg --connect-timeout "$_gf_conn_timeout" --max-time "$_gf_timeout" -o "$_gf_dest" "$_gf_url" 2>&1)"
+					_gf_rc=$?
+				elif [ "$_gf_attempt" -eq 2 ]; then
+					_gf_direct_ip=""
+					case "$_gf_prev_rc" in
+						6|7|28|35|52|56)
+							_gf_direct_ip="$(_geo_resolve_host_direct_v4 "$_gf_host" || true)"
+							;;
+					esac
+					if [ -n "$_gf_direct_ip" ]; then
+						log_debug "Retrying ${_gf_url} via direct WAN DNS IP ${_gf_direct_ip}"
+						_gf_err="$(curl -fsSLg -4 --http1.1 --resolve "${_gf_host}:${_gf_port}:${_gf_direct_ip}" --connect-timeout "$_gf_conn_timeout" --max-time "$_gf_timeout" -o "$_gf_dest" "$_gf_url" 2>&1)"
+					else
+						_gf_err="$(curl -fsSLg -4 --http1.1 --connect-timeout "$_gf_conn_timeout" --max-time "$_gf_timeout" -o "$_gf_dest" "$_gf_url" 2>&1)"
+					fi
+					_gf_rc=$?
+				else
+					_gf_err="$(curl -fsSLg --http1.1 --connect-timeout "$_gf_conn_timeout" --max-time "$_gf_timeout" -o "$_gf_dest" "$_gf_url" 2>&1)"
+					_gf_rc=$?
+				fi
 				;;
 			uclient-fetch)
-				uclient-fetch -T "$_timeout" -q -O "$_dest" "$_url" 2>/dev/null
-				_rc=$?
+				if [ "$_gf_attempt" -eq 2 ]; then
+					_gf_err="$(uclient-fetch -4 -T "$_gf_timeout" -O "$_gf_dest" "$_gf_url" 2>&1)"
+					_gf_rc=$?
+				else
+					_gf_err="$(uclient-fetch -T "$_gf_timeout" -O "$_gf_dest" "$_gf_url" 2>&1)"
+					_gf_rc=$?
+				fi
 				;;
 			wget)
-				wget -T "$_timeout" -q -O "$_dest" "$_url" 2>/dev/null
-				_rc=$?
+				if [ "$_gf_attempt" -eq 2 ]; then
+					_gf_err="$(wget -4 -T "$_gf_timeout" -O "$_gf_dest" "$_gf_url" 2>&1)"
+					_gf_rc=$?
+				else
+					_gf_err="$(wget -T "$_gf_timeout" -O "$_gf_dest" "$_gf_url" 2>&1)"
+					_gf_rc=$?
+				fi
+				;;
+		esac
+		_gf_prev_rc="$_gf_rc"
+
+		if [ "$_gf_rc" -eq 0 ] && [ -s "$_gf_dest" ]; then
+			if _geo_is_error_page "$_gf_dest"; then
+				_gf_rc=99
+				_gf_err="received HTML/JSON error page instead of rule list"
+				rm -f "$_gf_dest" 2>/dev/null || true
+			else
+				_GEO_LAST_FETCH_ERR=""
+				return 0
+			fi
+		fi
+
+		_gf_clean_err="$(printf '%s\n' "$_gf_err" | tr '\r' '\n' | awk '
+			NF > 0 { last = $0 }
+			END {
+				gsub(/[ \t]+/, " ", last)
+				sub(/^ /, "", last)
+				sub(/ $/, "", last)
+				if (length(last) > 160) last = substr(last, 1, 160)
+				printf "%s", last
+			}
+		')"
+		if [ "$_gf_rc" -eq 0 ] && [ ! -s "$_gf_dest" ]; then
+			_gf_clean_err="empty response body"
+		fi
+		_GEO_LAST_FETCH_ERR="${_gf_tool} rc=${_gf_rc}${_gf_clean_err:+: ${_gf_clean_err}}"
+		log_debug "Fetch attempt ${_gf_attempt}/${_gf_retries} failed (${_GEO_LAST_FETCH_ERR}) for ${_gf_url}"
+
+		# Do not waste retries on deterministic HTTP 404 or HTML block pages; let caller switch mirror
+		case "$_gf_clean_err" in
+			*" 404"*|*": 404"*|*"Not Found"*|*"HTML/JSON error page"*)
+				break
 				;;
 		esac
 
-		if [ "$_rc" -eq 0 ] && [ -s "$_dest" ]; then
-			return 0
+		if [ "$_gf_attempt" -lt "$_gf_retries" ] && [ "$_gf_delay" -gt 0 ]; then
+			sleep "$_gf_delay"
 		fi
-
-		log_debug "Fetch attempt ${_attempt}/${_retries} failed (${_tool}, rc=${_rc}) for ${_url}"
-		if [ "$_attempt" -lt "$_retries" ] && [ "$_delay" -gt 0 ]; then
-			sleep "$_delay"
-		fi
-		_attempt=$((_attempt + 1))
+		_gf_attempt=$((_gf_attempt + 1))
 	done
 
-	rm -f "$_dest" 2>/dev/null || true
+	rm -f "$_gf_dest" 2>/dev/null || true
 	return 1
 }
 
@@ -638,6 +961,96 @@ geo_collect_tags() {
 }
 
 # ------------------------------------------------------------------------------
+# Persistent Storage Helpers & Legacy Cache Migration
+# ------------------------------------------------------------------------------
+
+_geo_dir_has_data() {
+	_d="$1"
+	[ -d "$_d" ] || return 1
+	for _f in "${_d}"/geoip_*.v4 "${_d}"/geoip_*.v6 "${_d}"/geosite_*.domains; do
+		if [ -s "$_f" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Atomically install staged RAM file ($1) into persistent destination ($2) ONLY when
+# content changed, avoiding unnecessary flash wear on /overlay across updates/reboots.
+# Always removes staged source file ($1).
+_geo_install_if_changed() {
+	_src="$1"
+	_dst="$2"
+	if [ -f "$_dst" ] && cmp -s "$_src" "$_dst" 2>/dev/null; then
+		rm -f "$_src" 2>/dev/null || true
+		return 0
+	fi
+	ensure_dir "$(dirname "$_dst")" || {
+		rm -f "$_src" 2>/dev/null || true
+		return 1
+	}
+	_tmp="${_dst}.tmp.$$"
+	if cp "$_src" "$_tmp" 2>/dev/null && mv -f "$_tmp" "$_dst" 2>/dev/null; then
+		rm -f "$_src" 2>/dev/null || true
+		return 0
+	fi
+	rm -f "$_tmp" "$_src" 2>/dev/null || true
+	return 1
+}
+
+# One-time seamless migration from legacy volatile /var/lib/opensplit/geo (RAM tmpfs on OpenWrt)
+# to persistent OPENSPLIT_GEO_DIR when upgrading on an active router without losing cached data.
+geo_migrate_legacy_cache() {
+	if [ "${OPENSPLIT_DRY_RUN:-0}" = "1" ]; then
+		return 0
+	fi
+	_legacy_dir="${SYS_ROOT}/var/lib/opensplit/geo"
+	if [ ! -d "$_legacy_dir" ] || [ "$_legacy_dir" = "$OPENSPLIT_GEO_DIR" ]; then
+		return 0
+	fi
+	_legacy_real="$(CDPATH='' cd -- "$_legacy_dir" 2>/dev/null && pwd -P || printf '%s\n' "$_legacy_dir")"
+	_target_real="$(CDPATH='' cd -- "$OPENSPLIT_GEO_DIR" 2>/dev/null && pwd -P || printf '%s\n' "$OPENSPLIT_GEO_DIR")"
+	if [ "$_legacy_real" = "$_target_real" ]; then
+		return 0
+	fi
+	if _geo_dir_has_data "$OPENSPLIT_GEO_DIR"; then
+		return 0
+	fi
+	if ! _geo_dir_has_data "$_legacy_dir"; then
+		return 0
+	fi
+	if ! ensure_dir "$OPENSPLIT_GEO_DIR" 2>/dev/null || [ ! -w "$OPENSPLIT_GEO_DIR" ]; then
+		return 0
+	fi
+
+	_migrated=0
+	for _src in "${_legacy_dir}"/geoip_*.v4 "${_legacy_dir}"/geoip_*.v6 "${_legacy_dir}"/geosite_*.domains; do
+		[ -s "$_src" ] || continue
+		_base="${_src##*/}"
+		_dst="${OPENSPLIT_GEO_DIR}/${_base}"
+		_tmp="${_dst}.tmp.$$"
+		if cp "$_src" "$_tmp" 2>/dev/null && mv -f "$_tmp" "$_dst" 2>/dev/null; then
+			_migrated=$((_migrated + 1))
+		else
+			rm -f "$_tmp" 2>/dev/null || true
+		fi
+	done
+
+	if [ "$_migrated" -gt 0 ]; then
+		if [ -s "${_legacy_dir}/meta.json" ]; then
+			_m_tmp="${OPENSPLIT_GEO_DIR}/meta.json.tmp.$$"
+			if cp "${_legacy_dir}/meta.json" "$_m_tmp" 2>/dev/null && mv -f "$_m_tmp" "${OPENSPLIT_GEO_DIR}/meta.json" 2>/dev/null; then
+				:
+			else
+				rm -f "$_m_tmp" 2>/dev/null || true
+			fi
+		fi
+		log_info "Migrated ${_migrated} Geo cache file(s) from ${_legacy_dir} to persistent directory ${OPENSPLIT_GEO_DIR}"
+	fi
+	return 0
+}
+
+# ------------------------------------------------------------------------------
 # Single-Tag & Full Update Pipeline
 # ------------------------------------------------------------------------------
 
@@ -646,9 +1059,11 @@ geo_update_tag() {
 	_raw_tag="$2"
 	_force="${3:-0}"
 
+	ensure_dir "$OPENSPLIT_STATE_DIR"
 	ensure_dir "$OPENSPLIT_GEO_DIR"
 	_safe="$(geo_sanitize_tag "$_raw_tag")"
-	_raw_tmp="${OPENSPLIT_GEO_DIR}/.dl_${_type}_${_safe}.$$"
+	# Stage downloads & normalization in RAM (OPENSPLIT_STATE_DIR) to prevent flash wear
+	_raw_tmp="${OPENSPLIT_STATE_DIR}/.dl_${_type}_${_safe}.$$"
 
 	# Determine source: local file vs remote download
 	case "$_raw_tag" in
@@ -659,13 +1074,32 @@ geo_update_tag() {
 				return 1
 			fi
 			if [ "$_type" = "geoip" ]; then
-				_out4="${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v4"
-				_out6="${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v6"
-				_counts="$(geo_normalize_geoip "$_local_path" "$_out4" "$_out6")" || return 1
+				_stage4="${OPENSPLIT_STATE_DIR}/.stage_geoip_${_safe}.v4.$$"
+				_stage6="${OPENSPLIT_STATE_DIR}/.stage_geoip_${_safe}.v6.$$"
+				_counts="$(geo_normalize_geoip "$_local_path" "$_stage4" "$_stage6")" || {
+					rm -f "$_stage4" "$_stage6" 2>/dev/null || true
+					return 1
+				}
+				_geo_install_if_changed "$_stage4" "${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v4" || {
+					rm -f "$_stage6" 2>/dev/null || true
+					log_error "Failed to persist GeoIP '${_raw_tag}' v4 into ${OPENSPLIT_GEO_DIR}"
+					return 1
+				}
+				_geo_install_if_changed "$_stage6" "${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v6" || {
+					log_error "Failed to persist GeoIP '${_raw_tag}' v6 into ${OPENSPLIT_GEO_DIR}"
+					return 1
+				}
 				log_info "Loaded local GeoIP '${_raw_tag}' (${_safe}): v4/v6=${_counts}"
 			else
-				_outd="${OPENSPLIT_GEO_DIR}/geosite_${_safe}.domains"
-				_cnt="$(geo_normalize_geosite "$_local_path" "$_outd")" || return 1
+				_staged="${OPENSPLIT_STATE_DIR}/.stage_geosite_${_safe}.domains.$$"
+				_cnt="$(geo_normalize_geosite "$_local_path" "$_staged")" || {
+					rm -f "$_staged" 2>/dev/null || true
+					return 1
+				}
+				_geo_install_if_changed "$_staged" "${OPENSPLIT_GEO_DIR}/geosite_${_safe}.domains" || {
+					log_error "Failed to persist GeoSite '${_raw_tag}' into ${OPENSPLIT_GEO_DIR}"
+					return 1
+				}
 				log_info "Loaded local GeoSite '${_raw_tag}' (${_safe}): domains=${_cnt}"
 			fi
 			return 0
@@ -687,70 +1121,119 @@ geo_update_tag() {
 		fi
 	fi
 
-	_url="$(geo_resolve_url "$_type" "$_raw_tag" 0)"
-	if [ -z "$_url" ]; then
+	_candidates="$(geo_resolve_candidate_urls "$_type" "$_raw_tag")"
+	if [ -z "$_candidates" ]; then
 		log_error "Failed to resolve URL for ${_type}:${_raw_tag}"
 		return 1
 	fi
 
-	log_info "Downloading ${_type} '${_raw_tag}' from ${_url}"
-	_fetched=0
-	if geo_fetch_url "$_url" "$_raw_tmp"; then
-		_fetched=1
-	else
-		_fb_url="$(geo_resolve_url "$_type" "$_raw_tag" 1)"
-		if [ -n "$_fb_url" ]; then
-			log_warn "Primary download failed for ${_type} '${_raw_tag}', trying fallback ${_fb_url}"
-			if geo_fetch_url "$_fb_url" "$_raw_tmp"; then
-				_fetched=1
-			fi
-		fi
-	fi
+	_cand_total="$(printf '%s\n' "$_candidates" | awk 'NF > 0 { c++ } END { printf "%d\n", c + 0 }')"
+	_cand_idx=0
+	_ok=0
+	_last_reason=""
+	_win_url=""
 
-	if [ "$_fetched" != "1" ]; then
+	_old_ifs="$IFS"
+	IFS='
+'
+	for _cand_url in $_candidates; do
+		IFS="$_old_ifs"
+		[ -n "$_cand_url" ] || continue
+		_cand_idx=$((_cand_idx + 1))
+
+		_cand_retries="${OPENSPLIT_GEO_RETRIES:-3}"
+		if [ "$_cand_total" -gt 1 ] && [ "$_cand_retries" -gt 2 ]; then
+			_cand_retries=2
+		fi
+
+		if [ "$_cand_idx" -eq 1 ]; then
+			log_info "Downloading ${_type} '${_raw_tag}' from ${_cand_url}"
+		else
+			log_warn "Primary/previous download failed for ${_type} '${_raw_tag}' (${_last_reason:-unknown error}); trying fallback ${_cand_url}"
+		fi
+
+		if ! geo_fetch_url "$_cand_url" "$_raw_tmp" "$_cand_retries"; then
+			_last_reason="${_GEO_LAST_FETCH_ERR:-download failed}"
+			rm -f "$_raw_tmp" 2>/dev/null || true
+			continue
+		fi
+
+		# Parse into RAM staging files first; reject empty/corrupt content before persisting
+		if [ "$_type" = "geoip" ]; then
+			_stage4="${OPENSPLIT_STATE_DIR}/.stage_geoip_${_safe}.v4.$$"
+			_stage6="${OPENSPLIT_STATE_DIR}/.stage_geoip_${_safe}.v6.$$"
+			_counts="$(geo_normalize_geoip "$_raw_tmp" "$_stage4" "$_stage6")"
+			_rc=$?
+			rm -f "$_raw_tmp" 2>/dev/null || true
+			if [ "$_rc" -ne 0 ]; then
+				rm -f "$_stage4" "$_stage6" 2>/dev/null || true
+				_last_reason="GeoIP normalizer failed (rc=${_rc})"
+				continue
+			fi
+			set -- $_counts
+			_c4="${1:-0}"
+			_c6="${2:-0}"
+			if [ "$_c4" -eq 0 ] && [ "$_c6" -eq 0 ]; then
+				rm -f "$_stage4" "$_stage6" 2>/dev/null || true
+				_last_reason="downloaded GeoIP contained 0 valid CIDRs"
+				continue
+			fi
+			_geo_install_if_changed "$_stage4" "${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v4" || {
+				rm -f "$_stage6" 2>/dev/null || true
+				log_error "Failed to persist GeoIP '${_raw_tag}' v4 into ${OPENSPLIT_GEO_DIR}"
+				return 1
+			}
+			_geo_install_if_changed "$_stage6" "${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v6" || {
+				log_error "Failed to persist GeoIP '${_raw_tag}' v6 into ${OPENSPLIT_GEO_DIR}"
+				return 1
+			}
+			log_info "Updated GeoIP '${_raw_tag}' (${_safe}): v4=${_c4}, v6=${_c6}"
+			_ok=1
+			_win_url="$_cand_url"
+			break
+		else
+			_staged="${OPENSPLIT_STATE_DIR}/.stage_geosite_${_safe}.domains.$$"
+			_cnt="$(geo_normalize_geosite "$_raw_tmp" "$_staged")"
+			_rc=$?
+			rm -f "$_raw_tmp" 2>/dev/null || true
+			if [ "$_rc" -ne 0 ]; then
+				rm -f "$_staged" 2>/dev/null || true
+				_last_reason="GeoSite normalizer failed (rc=${_rc})"
+				continue
+			fi
+			if [ "${_cnt:-0}" -eq 0 ]; then
+				rm -f "$_staged" 2>/dev/null || true
+				_last_reason="downloaded GeoSite contained 0 valid domains"
+				continue
+			fi
+			_geo_install_if_changed "$_staged" "${OPENSPLIT_GEO_DIR}/geosite_${_safe}.domains" || {
+				log_error "Failed to persist GeoSite '${_raw_tag}' into ${OPENSPLIT_GEO_DIR}"
+				return 1
+			}
+			log_info "Updated GeoSite '${_raw_tag}' (${_safe}): domains=${_cnt}"
+			_ok=1
+			_win_url="$_cand_url"
+			break
+		fi
+	done
+	IFS="$_old_ifs"
+
+	if [ "$_ok" != "1" ]; then
 		rm -f "$_raw_tmp" 2>/dev/null || true
-		log_error "Failed to download ${_type} '${_raw_tag}'; preserving existing cache"
+		log_error "Failed to download ${_type} '${_raw_tag}' (${_last_reason:-all mirrors failed}); preserving existing cache"
 		return 1
 	fi
 
-	# Parse into staging files first; reject empty/corrupt (e.g. HTML error page) before swapping cache
-	if [ "$_type" = "geoip" ]; then
-		_stage4="${OPENSPLIT_GEO_DIR}/.stage_geoip_${_safe}.v4.$$"
-		_stage6="${OPENSPLIT_GEO_DIR}/.stage_geoip_${_safe}.v6.$$"
-		_counts="$(geo_normalize_geoip "$_raw_tmp" "$_stage4" "$_stage6")"
-		_rc=$?
-		rm -f "$_raw_tmp" 2>/dev/null || true
-		if [ "$_rc" -ne 0 ]; then
-			rm -f "$_stage4" "$_stage6" 2>/dev/null || true
-			return 1
-		fi
-		set -- $_counts
-		_c4="${1:-0}"
-		_c6="${2:-0}"
-		if [ "$_c4" -eq 0 ] && [ "$_c6" -eq 0 ]; then
-			rm -f "$_stage4" "$_stage6" 2>/dev/null || true
-			log_error "Downloaded GeoIP '${_raw_tag}' contained 0 valid CIDRs; preserving existing cache"
-			return 1
-		fi
-		mv -f "$_stage4" "${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v4"
-		mv -f "$_stage6" "${OPENSPLIT_GEO_DIR}/geoip_${_safe}.v6"
-		log_info "Updated GeoIP '${_raw_tag}' (${_safe}): v4=${_c4}, v6=${_c6}"
-	else
-		_staged="${OPENSPLIT_GEO_DIR}/.stage_geosite_${_safe}.domains.$$"
-		_cnt="$(geo_normalize_geosite "$_raw_tmp" "$_staged")"
-		_rc=$?
-		rm -f "$_raw_tmp" 2>/dev/null || true
-		if [ "$_rc" -ne 0 ]; then
-			rm -f "$_staged" 2>/dev/null || true
-			return 1
-		fi
-		if [ "${_cnt:-0}" -eq 0 ]; then
-			rm -f "$_staged" 2>/dev/null || true
-			log_error "Downloaded GeoSite '${_raw_tag}' contained 0 valid domains; preserving existing cache"
-			return 1
-		fi
-		mv -f "$_staged" "${OPENSPLIT_GEO_DIR}/geosite_${_safe}.domains"
-		log_info "Updated GeoSite '${_raw_tag}' (${_safe}): domains=${_cnt}"
+	# Remember working MetaCubeX mirror base for subsequent tags in the same update run
+	if [ "$_cand_idx" -gt 1 ]; then
+		case "$_win_url" in
+			*MetaCubeX/meta-rules-dat*)
+				_win_base="${_win_url%/${_type}/*}"
+				if [ -n "$_win_base" ] && [ "$_win_base" != "$_win_url" ]; then
+					_GEO_STICKY_BASE="$_win_base"
+				fi
+				;;
+		esac
 	fi
 
 	return 0
@@ -760,6 +1243,8 @@ geo_update_tag() {
 # Local file:/path sources are re-normalized immediately; remote tags get empty
 # placeholder files if not yet downloaded so nft.sh never aborts on fresh install.
 geo_ensure_files() {
+	opensplit_load_geo_dir
+	geo_migrate_legacy_cache
 	ensure_dir "$OPENSPLIT_GEO_DIR"
 	_tags="$(geo_collect_tags all)"
 	if [ -z "$_tags" ]; then
@@ -841,6 +1326,7 @@ _geo_build_meta_json() {
 	printf '{\n'
 	printf '  "last_updated": %s,\n' "$_ts"
 	printf '  "mirror": %s,\n' "$(json_str "$_mirror")"
+	printf '  "geo_dir": %s,\n' "$(json_str "$OPENSPLIT_GEO_DIR")"
 	printf '  "dnsmasq_nftset_supported": %s,\n' "$(json_bool "$_nftset_ok")"
 	printf '  "sets": {'
 
@@ -880,6 +1366,8 @@ geo_write_meta_json() {
 # Reuses cached <geo_dir>/meta.json when all data files, mirror, and nftset status are unchanged
 # to avoid recounting 100k+ GeoSite lines on every watchdog / status cycle.
 geo_get_meta_json() {
+	opensplit_load_geo_dir
+	geo_migrate_legacy_cache
 	_meta_file="${OPENSPLIT_GEO_DIR}/meta.json"
 	_ts=0
 
@@ -913,7 +1401,7 @@ geo_get_meta_json() {
 			if geo_check_dnsmasq_nftset; then
 				_want_nftset="true"
 			fi
-			if awk -v want_m="$_want_mirror" -v want_n="$_want_nftset" -v want_keys="$_disk_keys" '
+			if awk -v want_m="$_want_mirror" -v want_d="$OPENSPLIT_GEO_DIR" -v want_n="$_want_nftset" -v want_keys="$_disk_keys" '
 				BEGIN {
 					n = split(want_keys, arr, " ")
 					want_cnt = 0
@@ -926,6 +1414,7 @@ geo_get_meta_json() {
 					in_sets = 0
 					got_cnt = 0
 					ok_m = 0
+					ok_d = 0
 					ok_n = 0
 					bad_k = 0
 				}
@@ -934,6 +1423,12 @@ geo_get_meta_json() {
 					sub(/.*"mirror"[ \t]*:[ \t]*"/, "", s)
 					sub(/".*/, "", s)
 					if (s == want_m) ok_m = 1
+				}
+				/"geo_dir"[ \t]*:/ {
+					s = $0
+					sub(/.*"geo_dir"[ \t]*:[ \t]*"/, "", s)
+					sub(/".*/, "", s)
+					if (s == want_d) ok_d = 1
 				}
 				/"dnsmasq_nftset_supported"[ \t]*:/ {
 					if (index($0, want_n) > 0) ok_n = 1
@@ -961,7 +1456,7 @@ geo_get_meta_json() {
 					}
 				}
 				END {
-					if (ok_m && ok_n && !bad_k && got_cnt == want_cnt) exit 0
+					if (ok_m && ok_d && ok_n && !bad_k && got_cnt == want_cnt) exit 0
 					exit 1
 				}
 			' "$_meta_file" 2>/dev/null; then
@@ -976,7 +1471,14 @@ geo_get_meta_json() {
 
 	_built="$(_geo_build_meta_json "$_ts")"
 	if [ "${OPENSPLIT_DRY_RUN:-0}" != "1" ] && [ -d "$OPENSPLIT_GEO_DIR" ] && [ -w "$OPENSPLIT_GEO_DIR" ]; then
-		printf '%s\n' "$_built" | atomic_write_stdin "$_meta_file" 2>/dev/null || true
+		_meta_stage="${OPENSPLIT_STATE_DIR}/.meta.json.$$"
+		ensure_dir "$OPENSPLIT_STATE_DIR" 2>/dev/null || true
+		if printf '%s\n' "$_built" > "$_meta_stage" 2>/dev/null; then
+			_geo_install_if_changed "$_meta_stage" "$_meta_file" 2>/dev/null || true
+		else
+			rm -f "$_meta_stage" 2>/dev/null || true
+			printf '%s\n' "$_built" | atomic_write_stdin "$_meta_file" 2>/dev/null || true
+		fi
 	fi
 	printf '%s\n' "$_built"
 }
@@ -1923,6 +2425,8 @@ geo_update_all() {
 		esac
 	done
 
+	opensplit_load_geo_dir
+	geo_migrate_legacy_cache
 	ensure_dir "$OPENSPLIT_STATE_DIR"
 	ensure_dir "$OPENSPLIT_GEO_DIR"
 
@@ -1946,6 +2450,7 @@ geo_update_all() {
 
 	_fail_file="${OPENSPLIT_STATE_DIR}/.geo_update_fail.$$"
 	: > "$_fail_file"
+	_GEO_STICKY_BASE=""
 
 	if [ -n "$_tags" ]; then
 		printf '%s\n' "$_tags" | while IFS=' ' read -r _type _raw_tag; do

@@ -41,7 +41,7 @@ core_sync_cron() {
 	fi
 
 	if [ "$_enabled" = "1" ] && [ "$_auto" = "1" ] && [ -n "$_cron_expr" ]; then
-		_new_line="${_cron_expr} /usr/bin/opensplit update-geo >/dev/null 2>&1 # opensplit-auto-update"
+		_new_line="${_cron_expr} /usr/bin/opensplit update-geo --force >/dev/null 2>&1 # opensplit-auto-update"
 		if [ -n "$_existing" ]; then
 			printf '%s\n%s\n' "$_existing" "$_new_line" | atomic_write_stdin "$_cron_file"
 		else
@@ -95,8 +95,8 @@ _core_geo_meta_json() {
 	if command -v dnsmasq >/dev/null 2>&1 && dnsmasq --version 2>/dev/null | grep -q 'nftset'; then
 		_dnsmasq_ok=1
 	fi
-	printf '{"last_updated":0,"mirror":%s,"dnsmasq_nftset_supported":%s,"sets":{}}' \
-		"$(json_str "$_mirror")" "$(json_bool "$_dnsmasq_ok")"
+	printf '{"last_updated":0,"mirror":%s,"geo_dir":%s,"dnsmasq_nftset_supported":%s,"sets":{}}' \
+		"$(json_str "$_mirror")" "$(json_str "$OPENSPLIT_GEO_DIR")" "$(json_bool "$_dnsmasq_ok")"
 }
 
 _core_dns_summary_json() {
@@ -310,6 +310,7 @@ _core_enable_conntrack_acct() {
 
 core_start() {
 	opensplit_load_log_level
+	opensplit_load_geo_dir
 	ensure_dir "$OPENSPLIT_STATE_DIR"
 
 	_enabled="$(uci_get_bool opensplit main enabled 0)"
@@ -426,6 +427,7 @@ core_restart() {
 
 core_reload() {
 	opensplit_load_log_level
+	opensplit_load_geo_dir
 	_enabled="$(uci_get_bool opensplit main enabled 0)"
 	if [ "$_enabled" != "1" ]; then
 		log_info "OpenSplit disabled in UCI on reload; stopping service"
@@ -453,6 +455,10 @@ core_reload() {
 		log_error "Atomic nftables reload failed"
 		opensplit_unlock core
 		return 1
+	fi
+
+	if [ ! -f "${OPENSPLIT_STATE_DIR}/conntrack_acct.state" ]; then
+		nft_reset_traffic_acct seed
 	fi
 
 	# Flush stale proxy-marked conntrack/PPE flows for bypass_devices
@@ -635,6 +641,7 @@ core_status() {
 	printf 'Default Policy : %s\n' "$OPENSPLIT_DEFAULT_POLICY"
 	printf 'Mark Mask      : %s (direct=%s)\n' "$OPENSPLIT_MARK_MASK" "$OPENSPLIT_DIRECT_MARK"
 	printf 'LAN Interfaces : %s\n' "$OPENSPLIT_LAN_DEVS"
+	printf 'Geo Directory  : %s\n' "$OPENSPLIT_GEO_DIR"
 	printf 'DNS Split      : %s\n' "$(json_bool "${OPENSPLIT_DNS_SPLIT:-1}")"
 	printf 'Offload Stack  : %s (wifi_nss=%s, hw_flows=%s)\n' "$_stack" "$(json_bool "$_wifi")" "$_hwf"
 
@@ -1154,6 +1161,21 @@ core_test_route() {
 			[ "$_r_act" = "gateway" ] && _cfg_gw="$_r_gw"
 			break
 		done
+	fi
+
+	# Stage 4b: Fake-IP fallback (RFC 2544 198.18.0.0/15 when default_policy is direct)
+	if [ -z "$_matched_stage" ] && [ "$_fam_short" = "v4" ] && [ -n "$_resolved_ip" ]; then
+		if [ "$OPENSPLIT_DEFAULT_POLICY" = "direct" ] || [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED)" != "1" ]; then
+			if _ipv4_in_cidr "$_resolved_ip" "198.18.0.0/15"; then
+				_fakeip_gw="$(route_find_primary_v4_gateway)"
+				if [ -n "$_fakeip_gw" ]; then
+					_matched_stage="rule"
+					_matched_rule="fakeip_fallback"
+					_cfg_action="gateway"
+					_cfg_gw="$_fakeip_gw"
+				fi
+			fi
+		fi
 	fi
 
 	# Stage 5: Default policy

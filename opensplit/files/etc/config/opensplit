@@ -32,6 +32,10 @@ config global 'main'
 	# 默认策略（未命中直连设备与任何规则时的兜底动作）：'direct'（直连）或某个 gateway 名称（如 'gw_main'）
 	option default_policy 'gw_main'
 
+	# Persistent GeoIP / GeoSite database directory (stored on /overlay so router reboots never re-download)
+	# GeoIP / GeoSite 本地持久化存储目录（默认位于 /overlay，重启路由器无需重新拉取；也可设为外置存储路径）
+	option geo_dir '/etc/opensplit/geo'
+
 	# GeoIP / GeoSite upstream mirror: 'jsdelivr' | 'github' | 'ghproxy' | 'custom'
 	# GeoIP / GeoSite 规则源镜像：'jsdelivr'（推荐）| 'github' | 'ghproxy' | 'custom'
 	option geo_mirror 'jsdelivr'

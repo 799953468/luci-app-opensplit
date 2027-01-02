@@ -289,6 +289,65 @@ class TestRpcdLuciAndPackaging(unittest.TestCase):
             u = json.loads(out)
             self.assertTrue(u.get("ok"), f"Expected ok=true from update_geo: {u}")
 
+    def test_rpcd_reload_prefers_init_script_and_syncs_autostart(self) -> None:
+        """rpcd reload must invoke /etc/init.d/opensplit (enabling autostart when enabled='1') so procd starts watchdog."""
+        with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
+            init_d = sb.sys_root / "etc" / "init.d"
+            init_d.mkdir(parents=True, exist_ok=True)
+            init_log = sb.root / "opensplit_init.log"
+            enabled_marker = sb.root / "opensplit_enabled"
+            init_script = init_d / "opensplit"
+            init_script.write_text(
+                f"""#!/bin/sh
+echo "init $*" >> "{to_posix_path(init_log)}"
+case "$1" in
+    enabled)
+        [ -f "{to_posix_path(enabled_marker)}" ] && exit 0
+        exit 1
+        ;;
+    enable)
+        : > "{to_posix_path(enabled_marker)}"
+        exit 0
+        ;;
+    reload)
+        exit 0
+        ;;
+esac
+exit 0
+""",
+                encoding="utf-8",
+                newline="\n",
+            )
+            init_script.chmod(0o755)
+
+            # With opensplit.main.enabled='1' and service not yet enabled -> must enable then reload
+            rc, out, err = self._call_rpcd(sb, "call", "reload", {})
+            self.assertEqual(rc, 0, f"rpcd reload via init.d failed:\n{out}\n{err}")
+            self.assertTrue(json.loads(out).get("ok"))
+            actions = init_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(actions, ["init enabled", "init enable", "init reload"])
+
+            # Second reload when already enabled -> checks enabled then reloads without duplicate enable
+            init_log.unlink()
+            rc, out, err = self._call_rpcd(sb, "call", "reload", {})
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(out).get("ok"))
+            self.assertEqual(init_log.read_text(encoding="utf-8").splitlines(), ["init enabled", "init reload"])
+
+            # With opensplit.main.enabled='0' -> reloads (which stops service) without calling enable
+            enabled_marker.unlink()
+            init_log.unlink()
+            uci_path = sb.uci_dir / "opensplit"
+            uci_path.write_text(
+                uci_path.read_text(encoding="utf-8").replace("\toption enabled '1'\n", "\toption enabled '0'\n", 1),
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = self._call_rpcd(sb, "call", "reload", {})
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(out).get("ok"))
+            self.assertEqual(init_log.read_text(encoding="utf-8").splitlines(), ["init reload"])
+
     # ------------------------------------------------------------------
     # 2. LuCI menu.d & acl.d contract alignment
     # ------------------------------------------------------------------

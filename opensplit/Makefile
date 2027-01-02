@@ -54,7 +54,7 @@ define Package/opensplit/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/opensplit $(1)/etc/config/opensplit
 
-	$(INSTALL_DIR) $(1)/etc/opensplit
+	$(INSTALL_DIR) $(1)/etc/opensplit/geo
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/opensplit $(1)/etc/init.d/opensplit
@@ -84,11 +84,14 @@ endef
 define Package/opensplit/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
+	if [ -x /etc/init.d/opensplit ]; then
+		/etc/init.d/opensplit enable >/dev/null 2>&1 || true
+	fi
 	if [ -x /etc/init.d/rpcd ]; then
 		/etc/init.d/rpcd reload >/dev/null 2>&1 || true
 	fi
 	echo "OpenSplit installed. Edit /etc/config/opensplit (or use LuCI -> Network -> OpenSplit),"
-	echo "then run: opensplit update-geo && /etc/init.d/opensplit enable && /etc/init.d/opensplit start"
+	echo "then run: opensplit update-geo && /etc/init.d/opensplit start"
 fi
 exit 0
 endef

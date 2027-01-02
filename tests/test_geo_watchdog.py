@@ -560,5 +560,438 @@ class TestGeoAndWatchdog(unittest.TestCase):
                 self.assertIn("dnsmasq-init restart", actions2)
 
 
+    # ------------------------------------------------------------------
+    # 4. Persistent Geo Storage Across Router Reboots, UCI geo_dir & Migration
+    # ------------------------------------------------------------------
+    def test_geo_dir_default_precedence_and_validation(self) -> None:
+        """Default OPENSPLIT_GEO_DIR is persistent /etc/opensplit/geo; precedence is env > UCI > default."""
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            # 1. Default without env override and without UCI geo_dir -> /etc/opensplit/geo
+            rc, out, err = sb.run_bash(
+                'unset OPENSPLIT_GEO_DIR; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
+            )
+            self.assertEqual(rc, 0, f"common.sh failed: {err}")
+            self.assertEqual(out.strip(), "/etc/opensplit/geo")
+
+            # 2. UCI geo_dir overrides default (trailing slashes stripped)
+            uci_path = sb.uci_dir / "opensplit"
+            uci_orig = uci_path.read_text(encoding="utf-8")
+            self.assertIn("\toption geo_mirror 'custom'\n", uci_orig)
+            uci_path.write_text(
+                uci_orig.replace(
+                    "\toption geo_mirror 'custom'\n",
+                    "\toption geo_dir '/mnt/usb/opensplit/geo/'\n\toption geo_mirror 'custom'\n",
+                ),
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = sb.run_bash(
+                'unset OPENSPLIT_GEO_DIR; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
+            )
+            self.assertEqual(rc, 0, f"common.sh with UCI geo_dir failed: {err}")
+            self.assertEqual(out.strip(), "/mnt/usb/opensplit/geo")
+
+            # 3. Explicit OPENSPLIT_GEO_DIR env override beats UCI geo_dir
+            rc, out, err = sb.run_bash(
+                'OPENSPLIT_GEO_DIR="/tmp/env_override"; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
+            )
+            self.assertEqual(rc, 0, f"common.sh with env override failed: {err}")
+            self.assertEqual(out.strip(), "/tmp/env_override")
+
+            # 4. Invalid / traversal UCI geo_dir safely falls back to /etc/opensplit/geo
+            for bad_dir in ("relative/path", "/etc/../tmp", "/etc/opensplit/..", "/", "/tmp/bad;rm", "/tmp/with space"):
+                with self.subTest(bad_dir=bad_dir):
+                    uci_path.write_text(
+                        uci_orig.replace(
+                            "\toption geo_mirror 'custom'\n",
+                            f"\toption geo_dir '{bad_dir}'\n\toption geo_mirror 'custom'\n",
+                        ),
+                        encoding="utf-8",
+                        newline="\n",
+                    )
+                    rc, out, err = sb.run_bash(
+                        'unset OPENSPLIT_GEO_DIR; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
+                    )
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(out.strip(), "/etc/opensplit/geo")
+
+    def test_geo_persistent_storage_survives_reboot_without_refetch(self) -> None:
+        """Geo downloaded to persistent geo_dir loads cleanly after simulated router reboot with zero network access."""
+        import os
+        import shutil
+
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            persistent_geo = sb.root / "overlay_etc_opensplit_geo"
+            persistent_geo_posix = to_posix_path(persistent_geo)
+
+            resolv_auto = sb.sys_root / "tmp" / "resolv.conf.d" / "resolv.conf.auto"
+            resolv_auto.parent.mkdir(parents=True, exist_ok=True)
+            resolv_auto.write_text("nameserver 223.5.5.5\n", encoding="utf-8", newline="\n")
+
+            uci_path = sb.uci_dir / "opensplit"
+            uci_orig = uci_path.read_text(encoding="utf-8")
+            self.assertIn("\toption geo_mirror 'custom'\n", uci_orig)
+            uci_txt = uci_orig.replace(
+                "\toption geo_mirror 'custom'\n",
+                f"\toption geo_dir '{persistent_geo_posix}'\n\toption geo_mirror 'custom'\n",
+            ).replace(
+                "\toption auto_update '0'\n",
+                "\toption auto_update '1'\n",
+            )
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
+            rpcd_bin = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "libexec" / "rpcd" / "opensplit")
+
+            # Step 1: Initial download into persistent geo_dir (with OPENSPLIT_GEO_DIR unset -> resolved from UCI)
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" update-geo --force')
+            self.assertEqual(rc, 0, f"Initial update-geo failed:\n{out}\n{err}")
+
+            v4_file = persistent_geo / "geoip_cn.v4"
+            v6_file = persistent_geo / "geoip_cn.v6"
+            dom_file = persistent_geo / "geosite_cn.domains"
+            meta_file = persistent_geo / "meta.json"
+            for f in (v4_file, v6_file, dom_file, meta_file):
+                self.assertTrue(f.is_file() and f.stat().st_size > 0, f"Expected non-empty persisted file {f}")
+
+            # Ensure no download/staging temp files were left behind on flash
+            leftover = [p.name for p in persistent_geo.iterdir() if p.name.startswith(".")]
+            self.assertEqual(leftover, [], f"Unexpected temp files in persistent geo_dir: {leftover}")
+
+            meta_before = json.loads(meta_file.read_text(encoding="utf-8"))
+            self.assertEqual(meta_before.get("geo_dir"), persistent_geo_posix)
+            self.assertGreater(meta_before.get("last_updated", 0), 0)
+
+            # Verify flash-friendly no-op write when upstream content is unchanged
+            old_ts = v4_file.stat().st_mtime - 3600
+            os.utime(v4_file, (old_ts, old_ts))
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" update-geo --force')
+            self.assertEqual(rc, 0, f"Second unchanged update-geo failed:\n{out}\n{err}")
+            self.assertAlmostEqual(
+                v4_file.stat().st_mtime,
+                old_ts,
+                delta=1.0,
+                msg="Unchanged Geo file should not be rewritten on flash",
+            )
+
+            # Step 2: Simulate router reboot -> wipe tmpfs (/var/run/opensplit, /tmp/dnsmasq.d) and disable network fetchers
+            shutil.rmtree(sb.state_dir)
+            shutil.rmtree(sb.dnsmasq_dir)
+            shutil.rmtree(sb.nft_dir)
+            sb.state_dir.mkdir(parents=True, exist_ok=True)
+            sb.dnsmasq_dir.mkdir(parents=True, exist_ok=True)
+            sb.nft_dir.mkdir(parents=True, exist_ok=True)
+            sb.clear_mock_log()
+            sb.remove_mock_bin("curl")
+            sb.remove_mock_bin("uclient-fetch")
+            shutil.rmtree(sb.http_dir)
+            sb.http_dir.mkdir(parents=True, exist_ok=True)
+
+            # Step 3: Boot start with zero network access -> must load persisted Geo directly!
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" start')
+            self.assertEqual(rc, 0, f"Post-reboot start failed:\n{out}\n{err}")
+
+            mock_log = "\n".join(sb.read_mock_log())
+            self.assertNotIn("curl ", mock_log)
+            self.assertNotIn("uclient-fetch ", mock_log)
+
+            # nftables MUST contain persisted GeoIP v4 & v6 CIDRs
+            full_nft = "\n".join(sb.read_nft_applies())
+            self.assertIn("1.0.1.0/24", full_nft)
+            self.assertIn("114.114.114.0/24", full_nft)
+            self.assertIn("2400:3200::/32", full_nft)
+
+            # dnsmasq drop-ins MUST be regenerated from persisted GeoSite domains
+            nftset_conf = (sb.dnsmasq_dir / "90-opensplit-geosite.conf").read_text(encoding="utf-8")
+            dns_conf = (sb.dnsmasq_dir / "91-opensplit-dns.conf").read_text(encoding="utf-8")
+            self.assertIn("baidu.com", nftset_conf)
+            self.assertIn("google.com", nftset_conf)
+            self.assertIn("baidu.com", dns_conf)
+
+            # state.json & rpcd status MUST report persisted geo_dir, last_updated, and set counts
+            st = sb.read_state_json()
+            self.assertEqual(st["geo"]["geo_dir"], persistent_geo_posix)
+            self.assertGreater(st["geo"]["last_updated"], 0)
+            self.assertGreater(st["geo"]["sets"]["geoip_cn"]["v4_count"], 0)
+            self.assertGreater(st["geo"]["sets"]["geosite_cn"]["domain_count"], 0)
+
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{rpcd_bin}" call status', stdin_text="{}")
+            self.assertEqual(rc, 0, f"rpcd status after reboot failed:\n{out}\n{err}")
+            rpcd_st = json.loads(out)
+            self.assertEqual(rpcd_st["geo"]["geo_dir"], persistent_geo_posix)
+            self.assertGreater(rpcd_st["geo"]["sets"]["geoip_cn"]["v4_count"], 0)
+
+            # Cron auto-update must include --force so scheduled updates refresh persistent files
+            cron_file = sb.sys_root / "etc" / "crontabs" / "root"
+            self.assertTrue(cron_file.is_file(), "Expected auto-update cron file")
+            self.assertIn("update-geo --force", cron_file.read_text(encoding="utf-8"))
+
+    def test_geo_migrates_legacy_var_lib_cache_on_upgrade(self) -> None:
+        """Upgrading from legacy volatile /var/lib/opensplit/geo seamlessly migrates cached files to persistent geo_dir."""
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            persistent_geo = sb.root / "persistent_geo"
+            persistent_geo_posix = to_posix_path(persistent_geo)
+
+            # Populate legacy /var/lib/opensplit/geo inside sys_root
+            legacy_geo = sb.sys_root / "var" / "lib" / "opensplit" / "geo"
+            legacy_geo.mkdir(parents=True, exist_ok=True)
+            (legacy_geo / "geoip_cn.v4").write_text("114.114.114.0/24\n223.5.5.0/24\n", encoding="utf-8", newline="\n")
+            (legacy_geo / "geoip_cn.v6").write_text("2400:3200::/32\n", encoding="utf-8", newline="\n")
+            (legacy_geo / "geosite_cn.domains").write_text("baidu.com\nqq.com\n", encoding="utf-8", newline="\n")
+            (legacy_geo / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "last_updated": 1700001234,
+                        "mirror": "jsdelivr",
+                        "dnsmasq_nftset_supported": True,
+                        "sets": {
+                            "geoip_cn": {"v4_count": 2, "v6_count": 1},
+                            "geosite_cn": {"domain_count": 2},
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            uci_path = sb.uci_dir / "opensplit"
+            uci_orig = uci_path.read_text(encoding="utf-8")
+            self.assertIn("\toption geo_mirror 'custom'\n", uci_orig)
+            uci_txt = uci_orig.replace(
+                "\toption geo_mirror 'custom'\n",
+                f"\toption geo_dir '{persistent_geo_posix}'\n\toption geo_mirror 'custom'\n",
+            )
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            # Disable network fetchers to prove migration works completely offline
+            sb.remove_mock_bin("curl")
+            sb.remove_mock_bin("uclient-fetch")
+
+            cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" start')
+            self.assertEqual(rc, 0, f"Start with legacy migration failed:\n{out}\n{err}")
+
+            # Verify files were migrated into persistent_geo
+            self.assertIn("114.114.114.0/24", (persistent_geo / "geoip_cn.v4").read_text(encoding="utf-8"))
+            self.assertIn("2400:3200::/32", (persistent_geo / "geoip_cn.v6").read_text(encoding="utf-8"))
+            self.assertIn("baidu.com", (persistent_geo / "geosite_cn.domains").read_text(encoding="utf-8"))
+
+            full_nft = "\n".join(sb.read_nft_applies())
+            self.assertIn("114.114.114.0/24", full_nft)
+            self.assertIn("2400:3200::/32", full_nft)
+
+            st = sb.read_state_json()
+            self.assertEqual(st["geo"]["geo_dir"], persistent_geo_posix)
+            self.assertEqual(st["geo"]["last_updated"], 1700001234)
+            self.assertEqual(st["geo"]["sets"]["geoip_cn"]["v4_count"], 2)
+            self.assertEqual(st["geo"]["sets"]["geosite_cn"]["domain_count"], 2)
+
+    # ------------------------------------------------------------------
+    # 5. Multi-Mirror Failover, HTML Error Rejection, %21 Fallback & Diagnostics
+    # ------------------------------------------------------------------
+    def test_geo_mirror_failover_html_rejection_and_bang_encoding(self) -> None:
+        """Built-in jsdelivr mirror cascades on CDN resets, HTML 200 error pages, and literal '!' failures."""
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace("\toption geo_mirror 'custom'\n", "\toption geo_mirror 'jsdelivr'\n")
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            custom_curl = sb.mock_bin / "curl"
+            custom_curl.write_text(
+                """#!/bin/sh
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "curl $*" >> "$OPENSPLIT_MOCK_LOG"
+OUT=""
+URL=""
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "-o" ] || [ "$prev" = "--output" ]; then
+        OUT="$a"
+        prev=""
+        continue
+    fi
+    case "$a" in
+        -o|--output) prev="$a" ;;
+        http://*|https://*) URL="$a" ;;
+    esac
+done
+case "$URL" in
+    https://cdn.jsdelivr.net/*/geoip/cn.list)
+        cp "${OPENSPLIT_MOCK_HTTP_DIR}/geoip/cn.list" "$OUT"
+        exit 0
+        ;;
+    https://cdn.jsdelivr.net/*/geosite/cn.list)
+        printf '<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>error</body></html>\\n' > "$OUT"
+        exit 0
+        ;;
+    https://testingcf.jsdelivr.net/*/geosite/cn.list)
+        cp "${OPENSPLIT_MOCK_HTTP_DIR}/geosite/cn.list" "$OUT"
+        exit 0
+        ;;
+    *geolocation-!cn.list)
+        echo "curl: (56) Recv failure: Connection reset by peer" >&2
+        exit 56
+        ;;
+    *geolocation-%21cn.list)
+        cp "${OPENSPLIT_MOCK_HTTP_DIR}/geosite/geolocation-!cn.list" "$OUT"
+        exit 0
+        ;;
+esac
+echo "curl: (22) The requested URL returned error: 404" >&2
+exit 22
+""",
+                encoding="utf-8",
+                newline="\n",
+            )
+            custom_curl.chmod(0o755)
+
+            rc, out, err = sb.run_opensplit(
+                "update-geo --force",
+                env_overrides={"OPENSPLIT_GEO_RETRY_DELAY": "0"},
+            )
+            self.assertEqual(rc, 0, f"update-geo mirror failover failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+
+            # GeoSite cn must come from testingcf fallback, NOT the HTML error page
+            cn_doms = (sb.geo_dir / "geosite_cn.domains").read_text(encoding="utf-8").splitlines()
+            self.assertIn("baidu.com", cn_doms)
+            self.assertNotIn("error", cn_doms)
+
+            # GeoSite geolocation-!cn must succeed via %21 fallback
+            overseas_doms = (sb.geo_dir / "geosite_geolocation_not_cn.domains").read_text(encoding="utf-8").splitlines()
+            self.assertIn("google.com", overseas_doms)
+            self.assertIn("github.com", overseas_doms)
+
+            # Retry #2 must switch to IPv4 + HTTP/1.1, and fallback mirrors must be logged
+            mock_log = "\n".join(sb.read_mock_log())
+            self.assertIn("-4 --http1.1", mock_log)
+            self.assertIn("testingcf.jsdelivr.net", mock_log)
+            self.assertIn("geolocation-%21cn.list", mock_log)
+            self.assertIn("HTML/JSON error page", err)
+            self.assertIn("curl rc=56", err)
+
+    def test_geo_download_all_mirrors_fail_preserves_cache_and_logs_reason(self) -> None:
+        """When every mirror fails, existing cache stays intact and exact curl error is surfaced."""
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace("\toption geo_mirror 'custom'\n", "\toption geo_mirror 'jsdelivr'\n")
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            existing = sb.geo_dir / "geosite_geolocation_not_cn.domains"
+            existing.write_text("preserved.example.com\n", encoding="utf-8", newline="\n")
+
+            custom_curl = sb.mock_bin / "curl"
+            custom_curl.write_text(
+                """#!/bin/sh
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "curl $*" >> "$OPENSPLIT_MOCK_LOG"
+echo "curl: (28) Operation timed out after 30000 milliseconds" >&2
+exit 28
+""",
+                encoding="utf-8",
+                newline="\n",
+            )
+            custom_curl.chmod(0o755)
+
+            rc, out, err = sb.run_opensplit(
+                "update-geo --force --tag geolocation-!cn",
+                env_overrides={"OPENSPLIT_GEO_RETRY_DELAY": "0", "OPENSPLIT_GEO_RETRIES": "1"},
+            )
+            self.assertEqual(rc, 1, f"Expected update-geo failure when all mirrors fail:\n{out}\n{err}")
+            self.assertEqual(existing.read_text(encoding="utf-8"), "preserved.example.com\n")
+            self.assertIn("curl rc=28", err)
+            self.assertIn("Operation timed out", err)
+
+            mock_log = "\n".join(sb.read_mock_log())
+            for mirror_host in (
+                "cdn.jsdelivr.net",
+                "testingcf.jsdelivr.net",
+                "gh-proxy.com",
+                "gh-proxy.org",
+                "fastly.jsdelivr.net",
+                "gcore.jsdelivr.net",
+                "raw.githubusercontent.com",
+            ):
+                self.assertIn(mirror_host, mock_log, f"Expected fallback attempt against {mirror_host}")
+
+    def test_geo_fetch_uses_direct_dns_resolve_fallback_after_timeout(self) -> None:
+        """When attempt #1 times out (e.g. Fake-IP blackhole while gateway down), retry #2 uses --resolve from direct_dns."""
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8")
+            uci_txt = uci_txt.replace(
+                "\toption geo_mirror 'custom'\n",
+                "\toption geo_mirror 'jsdelivr'\n\tlist direct_dns '223.5.5.5'\n",
+            )
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            # Custom curl: time out when --resolve is absent (simulating Fake-IP blackhole), succeed with --resolve
+            custom_curl = sb.mock_bin / "curl"
+            custom_curl.write_text(
+                """#!/bin/sh
+[ -n "${OPENSPLIT_MOCK_LOG:-}" ] && echo "curl $*" >> "$OPENSPLIT_MOCK_LOG"
+OUT=""
+RESOLVE=""
+URL=""
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "-o" ] || [ "$prev" = "--output" ]; then
+        OUT="$a"; prev=""; continue
+    elif [ "$prev" = "--resolve" ]; then
+        RESOLVE="$a"; prev=""; continue
+    fi
+    case "$a" in
+        -o|--output|--resolve) prev="$a" ;;
+        http://*|https://*) URL="$a" ;;
+    esac
+done
+if [ -n "$RESOLVE" ]; then
+    case "$URL" in
+        */geoip/cn.list) cp "${OPENSPLIT_MOCK_HTTP_DIR}/geoip/cn.list" "$OUT"; exit 0 ;;
+        */geosite/cn.list) cp "${OPENSPLIT_MOCK_HTTP_DIR}/geosite/cn.list" "$OUT"; exit 0 ;;
+    esac
+fi
+echo "curl: (28) Connection timeout after 5001 ms" >&2
+exit 28
+""",
+                encoding="utf-8",
+                newline="\n",
+            )
+            custom_curl.chmod(0o755)
+
+            rc, out, err = sb.run_opensplit(
+                "update-geo --force --tag cn",
+                env_overrides={"OPENSPLIT_GEO_RETRY_DELAY": "0"},
+            )
+            self.assertEqual(rc, 0, f"update-geo --resolve fallback failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+            mock_log = "\n".join(sb.read_mock_log())
+            self.assertIn("--resolve cdn.jsdelivr.net:443:93.184.216.34", mock_log)
+            self.assertTrue((sb.geo_dir / "geoip_cn.v4").is_file())
+            self.assertIn("1.0.1.0/24", (sb.geo_dir / "geoip_cn.v4").read_text(encoding="utf-8"))
+
 if __name__ == "__main__":
     unittest.main()

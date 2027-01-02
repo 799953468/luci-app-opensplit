@@ -793,6 +793,70 @@ class TestCoreNftRouteNss(unittest.TestCase):
             nft_script = sb.read_nft_applies()[-1]
             self.assertIn('"br-lan"', nft_script)
 
+    def test_fakeip_router_output_rule_and_lan_fallback_with_failover(self) -> None:
+        """RFC 2544 198.18.0.0/15 Fake-IP traffic must route via primary IPv4 gateway for both router OUTPUT (pref 899) and LAN prerouting fallback, tracking failover."""
+        with SandboxEnv(
+            sys_fixture="sys_ppe_nss_ok",
+            opensplit_uci="opensplit_dedicated",
+            firewall_uci="firewall_ppe_ok",
+        ) as sb:
+            uci_path = sb.uci_dir / "opensplit"
+            uci_txt = uci_path.read_text(encoding="utf-8").replace(
+                "\toption default_policy 'gw_main'\n",
+                "\toption default_policy 'direct'\n",
+            )
+            uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
+
+            rc, out, err = sb.run_opensplit("start")
+            self.assertEqual(rc, 0, f"start failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+
+            # 1) Router-local OUTPUT policy rule (pref 899) points 198.18.0.0/15 -> table 201 (gw_main)
+            start_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(
+                start_log,
+                r"ip -4 rule add iif lo to 198\.18\.0\.0/15 lookup 201 pref 899",
+            )
+
+            # 2) LAN prerouting chain includes Fake-IP fallback before default action_direct
+            nft_txt = sb.read_nft_applies()[-1]
+            self.assertIn("ip daddr 198.18.0.0/15 jump mark_gw_main", nft_txt)
+            self.assertLess(
+                nft_txt.find("ip daddr 198.18.0.0/15 jump mark_gw_main"),
+                nft_txt.find("# 8. Default policy (direct)"),
+            )
+
+            # 3) test-route 198.18.1.40 simulates Fake-IP fallback to gw_main
+            rc, out, err = sb.run_opensplit("test-route 198.18.1.40 --json")
+            self.assertEqual(rc, 0, f"test-route Fake-IP failed:\n{out}\n{err}")
+            tr = json.loads(out)
+            self.assertEqual(tr["matched_rule"], "fakeip_fallback")
+            self.assertEqual(tr["effective_action"], "gateway")
+            self.assertEqual(tr["effective_gateway"], "gw_main")
+            self.assertEqual(tr["rt_table"], 201)
+
+            # 4) Failover gw_main v4 -> down: pref 899 switches to gw_backup (table 202)
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("apply-failover gw_main v4 down")
+            self.assertEqual(rc, 0, f"failover gw_main v4 down failed:\n{out}\n{err}")
+            fo1_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(fo1_log, r"ip -4 rule del pref 899")
+            self.assertRegex(fo1_log, r"ip -4 rule add iif lo to 198\.18\.0\.0/15 lookup 202 pref 899")
+
+            # 5) Failover gw_backup v4 -> down: pref 899 deleted (no gateway available)
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("apply-failover gw_backup v4 down")
+            self.assertEqual(rc, 0, f"failover gw_backup v4 down failed:\n{out}\n{err}")
+            fo2_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(fo2_log, r"ip -4 rule del pref 899")
+            self.assertNotRegex(fo2_log, r"ip -4 rule add iif lo to 198\.18\.0\.0/15")
+
+            # 6) Recover gw_main v4 -> up: pref 899 restored to table 201
+            sb.clear_mock_log()
+            rc, out, err = sb.run_opensplit("apply-failover gw_main v4 up")
+            self.assertEqual(rc, 0, f"failback gw_main v4 up failed:\n{out}\n{err}")
+            rec_log = "\n".join(sb.read_mock_log())
+            self.assertRegex(rec_log, r"ip -4 rule add iif lo to 198\.18\.0\.0/15 lookup 201 pref 899")
+
 
 if __name__ == "__main__":
     unittest.main()

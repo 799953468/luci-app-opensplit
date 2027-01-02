@@ -1111,8 +1111,11 @@ route_enable_gateway_family() {
 		return 1
 	}
 
-	# Install optional external DNS server policy route (pref 850..899, iif lo)
+	# Install optional external DNS server policy route (pref 850..898, iif lo)
 	_install_gw_dns_rule "$_gw" "$_fam" || true
+	if [ "$_fam" = "v4" ]; then
+		route_sync_fakeip_rule || true
+	fi
 	return 0
 }
 
@@ -1129,6 +1132,9 @@ route_disable_gateway_family() {
 
 	_run_ip "$_ip_flag" rule del fwmark "${_fwm}/${OPENSPLIT_MARK_MASK}" lookup "$_rtab" 2>/dev/null || true
 	_remove_gw_dns_rule "$_gw" "$_fam" || true
+	if [ "$_fam" = "v4" ]; then
+		route_sync_fakeip_rule || true
+	fi
 	return 0
 }
 
@@ -1206,7 +1212,7 @@ route_extract_external_dns_ip() {
 	fi
 }
 
-# Install router-originated DNS policy route (pref 850..899, iif lo to <dns_ip> lookup <rt_table>)
+# Install router-originated DNS policy route (pref 850..898, iif lo to <dns_ip> lookup <rt_table>)
 # Used when a gateway's dns_server points to an external DNS IP (e.g. 8.8.8.8) rather than gw.ipv4/v6.
 _install_gw_dns_rule() {
 	_gw="$1"
@@ -1219,8 +1225,8 @@ _install_gw_dns_rule() {
 	_rtab="$(gw_var "$_gw" RT_TABLE)"
 	_slot="$(gw_var "$_gw" SLOT)"
 	_pref=$((850 + _slot - 1))
-	if [ "$_pref" -gt 899 ]; then
-		_pref=899
+	if [ "$_pref" -gt 898 ]; then
+		_pref=898
 	fi
 
 	_flag="-4"
@@ -1243,6 +1249,76 @@ _remove_gw_dns_rule() {
 	[ "$_fam" = "v6" ] && _flag="-6"
 
 	_run_ip "$_flag" rule del iif lo to "$_dns_ip" lookup "$_rtab" 2>/dev/null || true
+}
+
+# Select the primary enabled IPv4 gateway responsible for Fake-IP (198.18.0.0/15) traffic.
+# Order: default_policy gateway > highest-priority domain/geosite gateway rule > first enabled IPv4 gateway.
+route_find_primary_v4_gateway() {
+	if [ "${OPENSPLIT_DEFAULT_POLICY:-direct}" != "direct" ] \
+		&& [ "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" ENABLED)" = "1" ] \
+		&& [ -n "$(gw_var "$OPENSPLIT_DEFAULT_POLICY" IPV4)" ]; then
+		printf '%s\n' "$OPENSPLIT_DEFAULT_POLICY"
+		return 0
+	fi
+
+	_idx=0
+	_sorted_rules="$(
+		for _r in $(uci_list_sections opensplit rule); do
+			_idx=$((_idx + 1))
+			_en="$(uci_get_bool opensplit "$_r" enabled 1)"
+			[ "$_en" = "1" ] || continue
+			_p="$(uci_get_option opensplit "$_r" priority 100)"
+			is_valid_uint "$_p" || _p=100
+			printf '%06d %04d %s\n' "$_p" "$_idx" "$_r"
+		done | sort -k1,1n -k2,2n | awk '{print $3}'
+	)"
+
+	for _r in $_sorted_rules; do
+		_act="$(uci_get_option opensplit "$_r" action gateway)"
+		[ "$_act" = "gateway" ] || continue
+		_gs="$(uci_get_list opensplit "$_r" geosite)"
+		_dm="$(uci_get_list opensplit "$_r" domain)"
+		if [ -z "$_gs" ] && [ -z "$_dm" ]; then
+			continue
+		fi
+		_rgw="$(uci_get_option opensplit "$_r" gateway "")"
+		if [ -n "$_rgw" ] && [ "$(gw_var "$_rgw" ENABLED)" = "1" ] && [ -n "$(gw_var "$_rgw" IPV4)" ]; then
+			printf '%s\n' "$_rgw"
+			return 0
+		fi
+	done
+
+	for _gw in ${GW_ENABLED_IDS:-}; do
+		if [ -n "$(gw_var "$_gw" IPV4)" ]; then
+			printf '%s\n' "$_gw"
+			return 0
+		fi
+	done
+	return 0
+}
+
+# Sync router-local Fake-IP (RFC 2544 198.18.0.0/15) policy rule at pref 899.
+# When a Fake-IP bypass gateway serves dnsmasq split-DNS, router-originated tools
+# (opensplit update-geo, opkg/apk, curl) receive 198.18.x.x from local dnsmasq;
+# routing iif lo to 198.18.0.0/15 via the active gateway table avoids WAN blackholes
+# and selects the router's LAN IP as source address.
+route_sync_fakeip_rule() {
+	_run_ip -4 rule del pref 899 2>/dev/null || true
+
+	_fgw="$(route_find_primary_v4_gateway)"
+	[ -n "$_fgw" ] || return 0
+
+	_eff_gw="$(route_resolve_effective_gateway "$_fgw" v4)"
+	if [ -z "$_eff_gw" ] || [ "$_eff_gw" = "direct" ]; then
+		return 0
+	fi
+
+	_eff_rtab="$(gw_var "$_eff_gw" RT_TABLE)"
+	[ -n "$_eff_rtab" ] || return 0
+
+	_run_ip -4 rule add iif lo to 198.18.0.0/15 lookup "$_eff_rtab" pref 899 2>/dev/null || \
+		log_warn "Failed to install router-local Fake-IP rule (-4 iif lo to 198.18.0.0/15 lookup ${_eff_rtab} pref 899)"
+	return 0
 }
 
 # Clean all OpenSplit-owned ip rules in prefs 800..899 (probes & external DNS) and 900..999 (LAN PBR)
@@ -1296,6 +1372,7 @@ route_setup_all() {
 		fi
 	done
 
+	route_sync_fakeip_rule || true
 	route_write_runtime_env
 	return 0
 }

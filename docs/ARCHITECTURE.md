@@ -113,7 +113,7 @@ OpenSplit/
 | `/etc/opensplit/` | Persistent (`/overlay`) | User local custom IP/domain files (referenced via `file:/etc/opensplit/...`) |
 | `/etc/sysctl.d/90-opensplit.conf` | Persistent (managed) | Single-arm topology sysctl parameters only (removed when no single-arm gateway is active) |
 | `/var/run/opensplit/` | `tmpfs` (RAM) | `state.json`, `opensplit.nft` (last applied ruleset), `runtime.env`, `geo_update.lock`, `watchdog.pid` |
-| `/var/lib/opensplit/geo/` | Persistent or symlinked to `/tmp` | Cached normalized GeoIP (`<tag>.v4`, `<tag>.v6`) and GeoSite (`<tag>.domains`) files + `meta.json` |
+| `/etc/opensplit/geo/` | Persistent (`/overlay`, configurable via `geo_dir`) | Downloaded & normalized GeoIP (`<tag>.v4`, `<tag>.v6`) and GeoSite (`<tag>.domains`) files + `meta.json` (survives router reboots without re-fetching) |
 | `<dnsmasq_conf_dir>/90-opensplit-geosite.conf` | `tmpfs` (RAM) | Generated `dnsmasq-full` `nftset=/domain/...` directives |
 | `<dnsmasq_conf_dir>/91-opensplit-dns.conf` | `tmpfs` (RAM) | Generated `dnsmasq` `server=/domain/...` & `no-resolv` DNS gateway split-routing directives (updated atomically on failover/hotplug) |
 
@@ -125,7 +125,7 @@ Every shell script under `opensplit/files/usr/lib/opensplit/`, `opensplit/files/
 |---|---|---|
 | `OPENSPLIT_LIB_DIR` | `/usr/lib/opensplit` | Load library modules from local repo `opensplit/files/usr/lib/opensplit` |
 | `OPENSPLIT_STATE_DIR` | `/var/run/opensplit` | Isolate runtime `state.json`, `.nft`, locks |
-| `OPENSPLIT_GEO_DIR` | `/var/lib/opensplit/geo` | Isolate GeoIP/GeoSite cache |
+| `OPENSPLIT_GEO_DIR` | `/etc/opensplit/geo` (or UCI `geo_dir`) | Isolate GeoIP/GeoSite persistent storage directory |
 | `OPENSPLIT_SYS_ROOT` | `/` | Prefix for `/sys/...`, `/proc/...`, `/etc/sysctl.d/...`, `/etc/nss-wifi.pending`, `/tmp/dhcp.leases` |
 | `OPENSPLIT_UCI_CONF_DIR` | `/etc/config` | Passed as `uci -c "$OPENSPLIT_UCI_CONF_DIR"` |
 | `OPENSPLIT_DNSMASQ_DIR` | *(auto-detected)* | Override target directory for `90-opensplit-geosite.conf` |
@@ -147,6 +147,7 @@ Singleton named section `main`.
 | `wan_ifaces` | `list string` | `'wan'` | Primary IPv4 WAN UCI interface names (used for hotplug monitoring & diagnostics). |
 | `wan6_ifaces` | `list string` | `'wan6'` | Primary IPv6 WAN UCI interface names (used for IPv6 PD prefix hotplug updates). |
 | `default_policy` | `string` | `'direct'` | Action for traffic matching no bypass device and no split rule: `'direct'` OR a configured `gateway` section ID (e.g. `'gw_main'`). |
+| `geo_dir` | `string` | `'/etc/opensplit/geo'` | Persistent directory for downloaded GeoIP/GeoSite files and `meta.json` (stored on `/overlay` flash by default so router reboots never require re-fetching; supports external mounts like `/mnt/sda1/opensplit/geo`). |
 | `geo_mirror` | `string` | `'jsdelivr'` | Upstream Geo feed mirror: `'github'`, `'jsdelivr'`, `'ghproxy'`, or `'custom'`. |
 | `geo_custom_base_url` | `string` | `''` | Custom base URL prefix when `geo_mirror='custom'` (expects `<base>/geoip/<tag>.list` and `<base>/geosite/<tag>.list`). |
 | `auto_update` | `bool` | `'1'` | Enable scheduled automatic GeoIP/GeoSite updates via `crond`. |
@@ -360,13 +361,13 @@ table inet opensplit {
         type ipv4_addr
         flags interval
         auto-merge
-        # populated from /var/lib/opensplit/geo/geoip_cn.v4
+        # populated from /etc/opensplit/geo/geoip_cn.v4
     }
     set geoip_cn_v6 {
         type ipv6_addr
         flags interval
         auto-merge
-        # populated from /var/lib/opensplit/geo/geoip_cn.v6
+        # populated from /etc/opensplit/geo/geoip_cn.v6
     }
 
     # --- GeoSite / Custom Domain Dynamic Sets (populated by dnsmasq-full nftset) ---
@@ -513,8 +514,8 @@ When `/etc/hotplug.d/iface/95-opensplit` receives `ifup` or `ifupdate` on any in
 | `ghproxy` | `https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo` |
 | `custom` | `${geo_custom_base_url}` |
 
-- **GeoIP URL**: `<base>/geoip/<tag>.list` (fallback for `cn` / country codes if primary fails: `https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/text/<tag>.txt`).
-- **GeoSite URL**: `<base>/geosite/<tag>.list`.
+- **GeoIP URL**: `<base>/geoip/<tag>.list` (with automatic multi-mirror failover across `cdn.jsdelivr.net`, `testingcf.jsdelivr.net`, `gh-proxy.com`, `gh-proxy.org`, `fastly.jsdelivr.net`, `gcore.jsdelivr.net`, `raw.githubusercontent.com`, and secondary `Loyalsoldier/geoip` fallback when using built-in mirrors).
+- **GeoSite URL**: `<base>/geosite/<tag>.list` (same multi-mirror failover chain when using built-in mirrors, plus `%21`-encoded fallback for tags containing `!` such as `geolocation-!cn`; retries switch to IPv4 + HTTP/1.1 and reject HTML/JSON error pages before persisting).
 - **Local & Direct URL sources**:
   - `file:/etc/opensplit/my_list.txt` → read directly from filesystem (no download).
   - `url:https://...` → downloaded directly via `curl` or `uclient-fetch` with `--timeout` / `-T 30`.
@@ -665,6 +666,7 @@ Written atomically (`state.json.tmp` → `mv state.json`) by `core.sh` (on start
   "geo": {
     "last_updated": 1734720000,
     "mirror": "jsdelivr",
+    "geo_dir": "/etc/opensplit/geo",
     "dnsmasq_nftset_supported": true,
     "sets": {
       "geoip_cn": { "v4_count": 5321, "v6_count": 2180 },

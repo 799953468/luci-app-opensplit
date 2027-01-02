@@ -240,6 +240,7 @@ export const ZH_CN: Record<string, string> = {
 
   // Overview Geo & DNS
   "GeoIP / GeoSite Database": "GeoIP / GeoSite 规则库",
+  "Storage": "存储目录",
   "DNS Split": "DNS 分流",
   "DNS Off": "DNS 未分流",
   "Geo Set": "Geo 集合名称",
@@ -305,6 +306,13 @@ export const ZH_CN: Record<string, string> = {
     "可选：直连域名使用的上游 DNS（如 223.5.5.5、119.29.29.29 或 [2400:3200::1]#53）。留空则自动从 WAN resolv.conf.auto 获取运营商 DNS。",
   "Must be a valid IPv4 or IPv6 DNS server address with optional port (e.g. 223.5.5.5, 223.5.5.5#53, or [2400:3200::1]#53).":
     "必须是有效的 IPv4 或 IPv6 DNS 服务器地址，可选端口（例如 223.5.5.5、223.5.5.5#53 或 [2400:3200::1]#53）。",
+  "Geo Storage Directory": "Geo 数据库存储目录",
+  "Directory where downloaded GeoIP & GeoSite databases are persisted. Default /etc/opensplit/geo lives on /overlay flash so router reboots never require re-downloading; external mounts (e.g. /mnt/sda1/opensplit/geo) are also supported.":
+    "已下载的 GeoIP / GeoSite 数据库持久化存储目录。默认位于 /etc/opensplit/geo（/overlay 闪存），重启路由器无需重新拉取；也支持填写外置存储挂载路径（如 /mnt/sda1/opensplit/geo）。",
+  "Must be an absolute directory path without '..' or spaces (e.g. /etc/opensplit/geo).":
+    "必须是绝对目录路径，且不能包含 '..' 或空格（例如 /etc/opensplit/geo）。",
+  "/etc/opensplit/geo (Persistent)": "/etc/opensplit/geo（持久化闪存）",
+  "/tmp/opensplit/geo (RAM)": "/tmp/opensplit/geo（内存 tmpfs）",
   "Geo Feed Mirror": "Geo 规则源镜像",
   "Upstream mirror used to fetch MetaCubeX GeoIP and GeoSite lists.":
     "用于下载 MetaCubeX GeoIP 和 GeoSite 列表的上游镜像源。",

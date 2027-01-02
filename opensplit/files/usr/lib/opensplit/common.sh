@@ -14,7 +14,15 @@ OPENSPLIT_VERSION="1.0.0"
 # Authoritative environment overrides (see docs/ARCHITECTURE.md §2.2)
 OPENSPLIT_LIB_DIR="${OPENSPLIT_LIB_DIR:-/usr/lib/opensplit}"
 OPENSPLIT_STATE_DIR="${OPENSPLIT_STATE_DIR:-/var/run/opensplit}"
-OPENSPLIT_GEO_DIR="${OPENSPLIT_GEO_DIR:-/var/lib/opensplit/geo}"
+OPENSPLIT_DEFAULT_GEO_DIR="/etc/opensplit/geo"
+if [ -z "${_OPENSPLIT_GEO_DIR_FROM_ENV:-}" ]; then
+	if [ -n "${OPENSPLIT_GEO_DIR:-}" ]; then
+		_OPENSPLIT_GEO_DIR_FROM_ENV=1
+	else
+		_OPENSPLIT_GEO_DIR_FROM_ENV=0
+	fi
+fi
+OPENSPLIT_GEO_DIR="${OPENSPLIT_GEO_DIR:-$OPENSPLIT_DEFAULT_GEO_DIR}"
 OPENSPLIT_SYS_ROOT="${OPENSPLIT_SYS_ROOT:-/}"
 OPENSPLIT_UCI_CONF_DIR="${OPENSPLIT_UCI_CONF_DIR:-/etc/config}"
 OPENSPLIT_DNSMASQ_DIR="${OPENSPLIT_DNSMASQ_DIR:-}"
@@ -522,6 +530,51 @@ is_valid_timeout() {
 	'
 }
 
+# Validate absolute directory path for persistent GeoIP/GeoSite storage
+is_valid_geo_dir() {
+	_gd="$1"
+	if [ -z "$_gd" ] || [ "${#_gd}" -gt 255 ]; then
+		return 1
+	fi
+	case "$_gd" in
+		/*) ;;
+		*) return 1 ;;
+	esac
+	case "$_gd" in
+		*[!a-zA-Z0-9/_.-]*) return 1 ;;
+	esac
+	case "$_gd" in
+		*/..|*/../*) return 1 ;;
+	esac
+	while [ "$_gd" != "/" ] && [ "${_gd%/}" != "$_gd" ]; do
+		_gd="${_gd%/}"
+	done
+	if [ "$_gd" = "/" ] || [ -z "$_gd" ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Resolve OPENSPLIT_GEO_DIR: explicit env override > UCI global.main.geo_dir > /etc/opensplit/geo
+opensplit_load_geo_dir() {
+	if [ "${_OPENSPLIT_GEO_DIR_FROM_ENV:-0}" = "1" ]; then
+		return 0
+	fi
+	_cfg_geo_dir="$(uci_get_option opensplit main geo_dir "")"
+	if [ -n "$_cfg_geo_dir" ]; then
+		if is_valid_geo_dir "$_cfg_geo_dir"; then
+			while [ "$_cfg_geo_dir" != "/" ] && [ "${_cfg_geo_dir%/}" != "$_cfg_geo_dir" ]; do
+				_cfg_geo_dir="${_cfg_geo_dir%/}"
+			done
+			OPENSPLIT_GEO_DIR="$_cfg_geo_dir"
+			return 0
+		fi
+		log_warn "Ignoring invalid UCI geo_dir '${_cfg_geo_dir}'; falling back to ${OPENSPLIT_DEFAULT_GEO_DIR}"
+	fi
+	OPENSPLIT_GEO_DIR="$OPENSPLIT_DEFAULT_GEO_DIR"
+	return 0
+}
+
 is_ipv6_link_local() {
 	case "$1" in
 		fe8*|fe9*|fea*|feb*|FE8*|FE9*|FEA*|FEB*)
@@ -831,3 +884,6 @@ resolve_iface_dev() {
 	printf '%s\n' "$_in"
 	return 0
 }
+
+# Initialize OPENSPLIT_GEO_DIR from UCI when not explicitly overridden in environment
+opensplit_load_geo_dir

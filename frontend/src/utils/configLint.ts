@@ -220,6 +220,7 @@ export function parseImportedConfig(
       default_policy: String(g.default_policy || "direct"),
       dns_split: g.dns_split === undefined ? true : Boolean(g.dns_split),
       direct_dns: asStrList(g.direct_dns),
+      geo_dir: String(g.geo_dir || "/etc/opensplit/geo"),
       geo_mirror: (["jsdelivr", "github", "ghproxy", "custom"].includes(
         String(g.geo_mirror),
       )

@@ -6,7 +6,7 @@ set -u
 
 OPENSPLIT_LIB_DIR="${OPENSPLIT_LIB_DIR:-/usr/lib/opensplit}"
 OPENSPLIT_STATE_DIR="${OPENSPLIT_STATE_DIR:-/var/run/opensplit}"
-OPENSPLIT_GEO_DIR="${OPENSPLIT_GEO_DIR:-/var/lib/opensplit/geo}"
+OPENSPLIT_DEFAULT_GEO_DIR="/etc/opensplit/geo"
 OPENSPLIT_UCI_CONF_DIR="${OPENSPLIT_UCI_CONF_DIR:-/etc/config}"
 OPENSPLIT_DRY_RUN="${OPENSPLIT_DRY_RUN:-0}"
 
@@ -32,7 +32,10 @@ if [ -n "${OPENSPLIT_BIN_PATH:-}" ]; then
 	export PATH
 fi
 
-export OPENSPLIT_LIB_DIR OPENSPLIT_STATE_DIR OPENSPLIT_GEO_DIR OPENSPLIT_UCI_CONF_DIR OPENSPLIT_DRY_RUN
+export OPENSPLIT_LIB_DIR OPENSPLIT_STATE_DIR OPENSPLIT_UCI_CONF_DIR OPENSPLIT_DRY_RUN
+if [ -n "${OPENSPLIT_GEO_DIR:-}" ]; then
+	export OPENSPLIT_GEO_DIR
+fi
 if [ -n "${OPENSPLIT_SYS_ROOT:-}" ]; then
 	export OPENSPLIT_SYS_ROOT
 fi
@@ -410,7 +413,7 @@ detect_nss_stack_fallback() {
 fallback_status_json() {
 	local enabled_raw enabled_json default_policy nss_mode detected_stack
 	local geo_mirror rules_count devices_count mark_mask direct_mark
-	local now_ts pid_val running_json geo_meta_json geo_last_updated
+	local now_ts pid_val running_json geo_meta_json geo_last_updated geo_dir
 	local dnsmasq_ok dns_split_raw dns_split_json
 
 	enabled_raw="$(conf_get_global "enabled" "0")"
@@ -455,16 +458,34 @@ fallback_status_json() {
 		fi
 	fi
 
+	geo_dir="${OPENSPLIT_GEO_DIR:-}"
+	if [ -z "${geo_dir}" ]; then
+		geo_dir="$(conf_get_global "geo_dir" "${OPENSPLIT_DEFAULT_GEO_DIR}")"
+		case "${geo_dir}" in
+			/*) ;;
+			*) geo_dir="${OPENSPLIT_DEFAULT_GEO_DIR}" ;;
+		esac
+		case "${geo_dir}" in
+			*[!a-zA-Z0-9/_.-]*|*/..|*/../*) geo_dir="${OPENSPLIT_DEFAULT_GEO_DIR}" ;;
+		esac
+		while [ "${geo_dir}" != "/" ] && [ "${geo_dir%/}" != "${geo_dir}" ]; do
+			geo_dir="${geo_dir%/}"
+		done
+		if [ "${geo_dir}" = "/" ] || [ -z "${geo_dir}" ]; then
+			geo_dir="${OPENSPLIT_DEFAULT_GEO_DIR}"
+		fi
+	fi
+
 	geo_last_updated="0"
-	if [ -r "${OPENSPLIT_GEO_DIR}/meta.json" ]; then
-		geo_meta_json="$(cat "${OPENSPLIT_GEO_DIR}/meta.json" 2>/dev/null || true)"
+	if [ -r "${geo_dir}/meta.json" ]; then
+		geo_meta_json="$(cat "${geo_dir}/meta.json" 2>/dev/null || true)"
 		geo_last_updated="$(json_get_field "${geo_meta_json}" "last_updated")"
 		case "${geo_last_updated}" in
 			""|*[!0-9]*) geo_last_updated="0" ;;
 		esac
 	fi
 
-	printf '{"schema_version":1,"running":%s,"enabled":%s,"pid":%s,"started_at":0,"updated_at":%s,"default_policy":"%s","active_default_policy":"%s","mark_mask":"%s","direct_mark":"%s","nss":{"configured_mode":"%s","detected_stack":"%s","status":"ok","wifi_nss_active":false,"hw_offload_flows":0,"warnings":[],"errors":[]},"geo":{"last_updated":%s,"mirror":"%s","dnsmasq_nftset_supported":%s,"sets":{}},"dns":{"enabled":%s,"default_mode":"direct","default_gateway":"","default_server":"","direct_servers":[],"conf_file":""},"lan_ipv6_prefixes":[],"gateways":{},"stats":{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{},"gateway_bytes":{}}}\n' \
+	printf '{"schema_version":1,"running":%s,"enabled":%s,"pid":%s,"started_at":0,"updated_at":%s,"default_policy":"%s","active_default_policy":"%s","mark_mask":"%s","direct_mark":"%s","nss":{"configured_mode":"%s","detected_stack":"%s","status":"ok","wifi_nss_active":false,"hw_offload_flows":0,"warnings":[],"errors":[]},"geo":{"last_updated":%s,"mirror":"%s","geo_dir":"%s","dnsmasq_nftset_supported":%s,"sets":{}},"dns":{"enabled":%s,"default_mode":"direct","default_gateway":"","default_server":"","direct_servers":[],"conf_file":""},"lan_ipv6_prefixes":[],"gateways":{},"stats":{"rules_count":%s,"bypass_devices_count":%s,"direct_packets":0,"direct_bytes":0,"gateway_packets":{},"gateway_bytes":{}}}\n' \
 		"${running_json}" \
 		"${enabled_json}" \
 		"${pid_val}" \
@@ -477,6 +498,7 @@ fallback_status_json() {
 		"$(json_escape "${detected_stack}")" \
 		"${geo_last_updated}" \
 		"$(json_escape "${geo_mirror}")" \
+		"$(json_escape "${geo_dir}")" \
 		"${dnsmasq_ok}" \
 		"${dns_split_json}" \
 		"${rules_count}" \
@@ -709,10 +731,14 @@ method_update_geo() {
 		fi
 		sub_rc=$?
 		sub_fin="$(date +%s 2>/dev/null || echo 0)"
-		sub_msg="$(tail -n 3 "${geo_log}" 2>/dev/null | tr '\n' ' ' | awk '{ gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
 		if [ "${sub_rc}" -eq 0 ]; then
+			sub_msg="$(tail -n 3 "${geo_log}" 2>/dev/null | tr '\n' ' ' | awk '{ gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
 			write_geo_update_status "false" "true" "${now_ts}" "${sub_fin}" "${sub_msg:-GeoIP/GeoSite lists updated successfully}"
 		else
+			sub_msg="$(grep '\[opensplit\]\[error\]' "${geo_log}" 2>/dev/null | tail -n 3 | tr '\n' ' ' | awk '{ gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
+			if [ -z "${sub_msg}" ]; then
+				sub_msg="$(tail -n 3 "${geo_log}" 2>/dev/null | tr '\n' ' ' | awk '{ gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
+			fi
 			write_geo_update_status "false" "false" "${now_ts}" "${sub_fin}" "${sub_msg:-GeoIP/GeoSite update failed}"
 		fi
 	) </dev/null >/dev/null 2>&1 &
@@ -1481,15 +1507,24 @@ method_flows() {
 }
 
 method_reload() {
-	local cli_bin out rc init_script
+	local cli_bin out rc init_script enabled_val
 
 	if [ "${OPENSPLIT_DRY_RUN}" = "1" ]; then
 		printf '{"ok":true,"message":"OpenSplit reload skipped (dry-run)"}\n'
 		return 0
 	fi
 
-	if cli_bin="$(resolve_cli)"; then
-		out="$("${cli_bin}" reload 2>&1)"
+	# Prefer the procd init script so reload registers/restarts the watchdog daemon
+	# and keeps boot autostart (S95opensplit) synced when enabled='1'.
+	init_script="${SYS_ROOT}/etc/init.d/opensplit"
+	if [ -x "${init_script}" ]; then
+		enabled_val="$(conf_get_global "enabled" "0")"
+		if [ "${enabled_val}" = "1" ]; then
+			if ! "${init_script}" enabled >/dev/null 2>&1; then
+				"${init_script}" enable >/dev/null 2>&1 || true
+			fi
+		fi
+		out="$("${init_script}" reload 2>&1)"
 		rc=$?
 		if [ "${rc}" -eq 0 ]; then
 			printf '{"ok":true,"message":"OpenSplit reloaded"}\n'
@@ -1499,9 +1534,8 @@ method_reload() {
 		return 0
 	fi
 
-	init_script="${SYS_ROOT}/etc/init.d/opensplit"
-	if [ -x "${init_script}" ]; then
-		out="$("${init_script}" reload 2>&1)"
+	if cli_bin="$(resolve_cli)"; then
+		out="$("${cli_bin}" reload 2>&1)"
 		rc=$?
 		if [ "${rc}" -eq 0 ]; then
 			printf '{"ok":true,"message":"OpenSplit reloaded"}\n'

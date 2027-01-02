@@ -27,7 +27,9 @@ start_service() {
 	local enabled
 	enabled="$(uci -q get opensplit.main.enabled 2>/dev/null || echo 0)"
 	if [ "$enabled" != "1" ]; then
-		"$OPENSPLIT_BIN" stop >/dev/null 2>&1 || true
+		if [ -f "${OPENSPLIT_STATE_DIR}/running" ] || nft list table inet opensplit >/dev/null 2>&1; then
+			"$OPENSPLIT_BIN" stop >/dev/null 2>&1 || true
+		fi
 		return 0
 	fi
 

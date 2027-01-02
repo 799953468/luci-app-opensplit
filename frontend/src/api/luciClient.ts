@@ -201,6 +201,7 @@ export function createLuciClient(bridge: LuciBridge): OpenSplitClient {
         default_policy: asString(getMain("default_policy"), "direct"),
         dns_split: asBool(getMain("dns_split"), true),
         direct_dns: asStringList(getMain("direct_dns")),
+        geo_dir: asString(getMain("geo_dir"), "/etc/opensplit/geo"),
         geo_mirror: asString(
           getMain("geo_mirror"),
           "jsdelivr",
@@ -305,6 +306,12 @@ export function createLuciClient(bridge: LuciBridge): OpenSplitClient {
       uci.set("opensplit", mainSid, "default_policy", g.default_policy || "direct");
       uci.set("opensplit", mainSid, "dns_split", g.dns_split ? "1" : "0");
       setOrUnset(uci, mainSid, "direct_dns", g.direct_dns);
+      setOrUnset(
+        uci,
+        mainSid,
+        "geo_dir",
+        g.geo_dir.trim() || "/etc/opensplit/geo",
+      );
       uci.set("opensplit", mainSid, "geo_mirror", g.geo_mirror);
       setOrUnset(
         uci,

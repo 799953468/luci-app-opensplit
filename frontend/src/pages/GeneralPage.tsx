@@ -19,7 +19,7 @@ import type {
   GlobalConfig,
   NetworkInterfaceInfo,
 } from "../types/opensplit";
-import { isValidDnsServer, parseHex32 } from "../utils/validators";
+import { isValidDnsServer, isValidGeoDir, parseHex32 } from "../utils/validators";
 
 interface GeneralPageProps {
   globalCfg: GlobalConfig;
@@ -46,6 +46,11 @@ export function validateGlobalConfig(
         break;
       }
     }
+  }
+  if (!isValidGeoDir(g.geo_dir)) {
+    errors.geo_dir = t(
+      "Must be an absolute directory path without '..' or spaces (e.g. /etc/opensplit/geo).",
+    );
   }
   if (g.geo_mirror === "custom") {
     if (!g.geo_custom_base_url.trim()) {
@@ -335,6 +340,60 @@ export function GeneralPage({
 
           {/* GeoIP / GeoSite Tab */}
           <Tabs.Panel id="geo" className="flex flex-col gap-5 p-5">
+            <div className="flex max-w-2xl flex-col gap-2">
+              <TextField
+                name="geo_dir"
+                value={globalCfg.geo_dir}
+                onChange={(val) => update("geo_dir", val)}
+                isInvalid={Boolean(errors.geo_dir)}
+                isRequired
+              >
+                <Label>{t("Geo Storage Directory")}</Label>
+                <Description className="text-xs text-muted">
+                  {t(
+                    "Directory where downloaded GeoIP & GeoSite databases are persisted. Default /etc/opensplit/geo lives on /overlay flash so router reboots never require re-downloading; external mounts (e.g. /mnt/sda1/opensplit/geo) are also supported.",
+                  )}
+                </Description>
+                <Input
+                  placeholder="/etc/opensplit/geo"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="os-mono text-sm"
+                />
+                {errors.geo_dir ? (
+                  <FieldError>{errors.geo_dir}</FieldError>
+                ) : null}
+              </TextField>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    path: "/etc/opensplit/geo",
+                    label: t("/etc/opensplit/geo (Persistent)"),
+                  },
+                  {
+                    path: "/tmp/opensplit/geo",
+                    label: t("/tmp/opensplit/geo (RAM)"),
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.path}
+                    type="button"
+                    onClick={() => update("geo_dir", preset.path)}
+                    className={`os-mono rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                      globalCfg.geo_dir.trim() === preset.path
+                        ? "border-accent bg-accent/15 text-accent"
+                        : "border-border bg-surface-secondary/60 text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Separator />
+
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <Select
                 name="geo_mirror"

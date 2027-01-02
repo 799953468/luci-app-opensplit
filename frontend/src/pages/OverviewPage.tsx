@@ -941,9 +941,22 @@ export function OverviewPage({
               </Table>
             )}
           </Card.Content>
-          {geo.last_updated ? (
-            <Card.Footer className="border-t border-border bg-surface-secondary/30 px-4 py-2 text-xs text-muted os-num">
-              {t("Last Updated")}: {formatTimestamp(geo.last_updated, t("Never"))}
+          {geo.last_updated || geo.geo_dir ? (
+            <Card.Footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-secondary/30 px-4 py-2 text-xs text-muted os-num">
+              {geo.last_updated ? (
+                <span>
+                  {t("Last Updated")}:{" "}
+                  {formatTimestamp(geo.last_updated, t("Never"))}
+                </span>
+              ) : (
+                <span />
+              )}
+              {geo.geo_dir ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{t("Storage")}:</span>
+                  <code className="os-code-pill">{geo.geo_dir}</code>
+                </span>
+              ) : null}
             </Card.Footer>
           ) : null}
         </Card>

@@ -718,6 +718,7 @@ wd_run_cycle() {
 	fi
 
 	if [ "$_need_cfg_load" = "1" ]; then
+		opensplit_load_geo_dir
 		route_load_gateways
 		_WD_LAST_CFG_TS="$_now"
 		_WD_CACHED_SVC_ENABLED="$(uci_get_bool opensplit main enabled 0)"
@@ -1140,7 +1141,7 @@ wd_write_state_json() {
 	if command -v geo_get_meta_json >/dev/null 2>&1; then
 		_geo_json="$(geo_get_meta_json)"
 	else
-		_geo_json='{"last_updated":0,"mirror":"jsdelivr","dnsmasq_nftset_supported":false,"sets":{}}'
+		_geo_json="$(printf '{"last_updated":0,"mirror":"jsdelivr","geo_dir":%s,"dnsmasq_nftset_supported":false,"sets":{}}' "$(json_str "$OPENSPLIT_GEO_DIR")")"
 	fi
 
 	# Collect DNS split-routing summary (keeps schema identical to core_write_state_json)

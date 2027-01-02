@@ -48,6 +48,7 @@ export interface GeoSetInfo {
 
 export interface GeoStatus {
   mirror?: string;
+  geo_dir?: string;
   last_updated?: number;
   dnsmasq_nftset_supported?: boolean;
   sets?: Record<string, GeoSetInfo>;
@@ -264,6 +265,7 @@ export interface GlobalConfig {
   default_policy: string;
   dns_split: boolean;
   direct_dns: string[];
+  geo_dir: string;
   geo_mirror: "jsdelivr" | "github" | "ghproxy" | "custom";
   geo_custom_base_url: string;
   auto_update: boolean;

@@ -33,6 +33,7 @@ const INITIAL_CONFIG: OpenSplitConfig = {
     default_policy: "gw_main",
     dns_split: true,
     direct_dns: ["223.5.5.5", "119.29.29.29"],
+    geo_dir: "/etc/opensplit/geo",
     geo_mirror: "jsdelivr",
     geo_custom_base_url: "",
     auto_update: true,
@@ -361,6 +362,7 @@ export function createMockClient(): OpenSplitClient {
         },
         geo: {
           mirror: config.global.geo_mirror,
+          geo_dir: config.global.geo_dir || "/etc/opensplit/geo",
           last_updated: lastGeoUpdated,
           dnsmasq_nftset_supported: true,
           sets: {

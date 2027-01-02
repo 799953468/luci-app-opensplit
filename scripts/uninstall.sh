@@ -16,7 +16,7 @@ Usage: scripts/uninstall.sh [options]
 Options:
   --target <user@host>   Uninstall from a remote OpenWrt router via SSH
   --root <dir>           Uninstall from an alternate root directory (for staging/tests)
-  --purge                Also remove /etc/config/opensplit, /etc/opensplit, and Geo cache
+  --purge                Also remove /etc/config/opensplit, /etc/opensplit (incl. Geo DB), and legacy Geo cache
   -h, --help             Show this help message
 EOF
 }

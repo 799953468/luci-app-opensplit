@@ -12,6 +12,7 @@ import {
   isValidCidr4,
   isValidCidr6,
   isValidDnsServer,
+  isValidGeoDir,
   isValidIpv4,
   isValidIpv6,
   isValidMac,
@@ -78,6 +79,20 @@ describe("DNS server & port & IPv6 suffix validators", () => {
     expect(isValidDnsServer("223.5.5.5#0")).toBe(false);
     expect(isValidDnsServer("223.5.5.5#70000")).toBe(false);
     expect(isValidDnsServer("not-an-ip")).toBe(false);
+  });
+
+  it("validates persistent Geo storage directory paths strictly", () => {
+    expect(isValidGeoDir("/etc/opensplit/geo")).toBe(true);
+    expect(isValidGeoDir("/mnt/sda1/opensplit/geo/")).toBe(true);
+    expect(isValidGeoDir("/tmp/opensplit/geo")).toBe(true);
+    expect(isValidGeoDir("")).toBe(false);
+    expect(isValidGeoDir("/")).toBe(false);
+    expect(isValidGeoDir("///")).toBe(false);
+    expect(isValidGeoDir("etc/opensplit/geo")).toBe(false);
+    expect(isValidGeoDir("/etc/opensplit/../tmp")).toBe(false);
+    expect(isValidGeoDir("/etc/opensplit/..")).toBe(false);
+    expect(isValidGeoDir("/etc/open split/geo")).toBe(false);
+    expect(isValidGeoDir("/etc/opensplit;rm")).toBe(false);
   });
 
   it("validates port expressions (single, list, range)", () => {
@@ -159,6 +174,7 @@ describe("Config lint, import/export, and scenario wizard", () => {
         default_policy: "direct",
         dns_split: true,
         direct_dns: [],
+        geo_dir: "/etc/opensplit/geo",
         geo_mirror: "jsdelivr",
         geo_custom_base_url: "",
         auto_update: true,
@@ -184,6 +200,7 @@ describe("Config lint, import/export, and scenario wizard", () => {
     const parsed = parseImportedConfig(exported);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
+      expect(parsed.config.global.geo_dir).toBe("/etc/opensplit/geo");
       expect(parsed.config.gateways[0].id).toBe("gw_main");
       expect(parsed.config.rules[0].geoip).toContain("cn");
     }
