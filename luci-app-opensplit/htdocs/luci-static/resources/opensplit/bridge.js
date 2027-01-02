@@ -5,7 +5,7 @@
 'require uci';
 'require ui';
 
-var OPENSPLIT_JS_VER = 'a49f906bbc';
+var OPENSPLIT_JS_VER = '634ae325e3';
 var OPENSPLIT_CSS_VER = 'bd60d0b4d3';
 
 var callStatus = rpc.declare({
@@ -174,7 +174,7 @@ function buildBridge(page) {
 		navigate: function(nextPage) {
 			try {
 				if (window.history && typeof window.history.replaceState === 'function' && typeof L !== 'undefined' && typeof L.url === 'function') {
-					var baseUrl = L.url('admin/network/opensplit');
+					var baseUrl = L.url('admin/services/opensplit');
 					var hash = (nextPage && VALID_PAGES[nextPage] && nextPage !== 'overview')
 						? ('#' + encodeURIComponent(nextPage))
 						: '';

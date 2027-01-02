@@ -823,7 +823,7 @@ Aggregate `status`: `"error"` if `summary.error > 0`, `"warn"` if `summary.warn 
 ### 11.2 LuCI Menu & ACL Paths
 
 - **Menu** (`/usr/share/luci/menu.d/luci-app-opensplit.json`):
-  - `admin/network/opensplit` → `view: opensplit/overview` (title: `OpenSplit`, order: `60`, single-entry SPA view; internal tabs sync via `#general` / `#gateways` / `#rules` / `#devices` URL hash so LuCI does not render a duplicate tab bar)
+  - `admin/services/opensplit` → `view: opensplit/overview` (title: `OpenSplit`, order: `60`, single-entry SPA view; internal tabs sync via `#general` / `#gateways` / `#rules` / `#devices` URL hash so LuCI does not render a duplicate tab bar)
 - **ACL** (`/usr/share/rpcd/acl.d/luci-app-opensplit.json`):
   ```json
   {

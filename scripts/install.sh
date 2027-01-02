@@ -462,6 +462,6 @@ fi
 
 log_info "Installation complete!"
 log_info "Next steps:"
-log_info "  1. Edit /etc/config/opensplit (or open LuCI -> Network -> OpenSplit)"
+log_info "  1. Edit /etc/config/opensplit (or open LuCI -> Services -> OpenSplit)"
 log_info "  2. Run: opensplit update-geo"
 log_info "  3. Enable & start: /etc/init.d/opensplit enable && /etc/init.d/opensplit start"

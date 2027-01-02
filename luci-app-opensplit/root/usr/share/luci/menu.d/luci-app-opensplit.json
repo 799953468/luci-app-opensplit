@@ -1,5 +1,5 @@
 {
-	"admin/network/opensplit": {
+	"admin/services/opensplit": {
 		"title": "OpenSplit",
 		"order": 60,
 		"action": {

@@ -110,7 +110,7 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	if [ -x /etc/init.d/rpcd ]; then
 		/etc/init.d/rpcd reload >/dev/null 2>&1 || true
 	fi
-	echo "OpenSplit installed. Edit /etc/config/opensplit (or use LuCI -> Network -> OpenSplit),"
+	echo "OpenSplit installed. Edit /etc/config/opensplit (or use LuCI -> Services -> OpenSplit),"
 	echo "then run: opensplit update-geo && /etc/init.d/opensplit start"
 fi
 exit 0

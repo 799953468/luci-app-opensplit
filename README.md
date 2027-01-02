@@ -90,7 +90,7 @@ opkg install \
   ./luci-i18n-opensplit-zh-cn_*.ipk
 ```
 
-> 安装完成后，刷新 LuCI 浏览器页面，即可在 **网络 → OpenSplit** 中进入管理界面。
+> 安装完成后，刷新 LuCI 浏览器页面，即可在 **服务 → OpenSplit** 中进入管理界面。
 
 ---
 
@@ -159,7 +159,7 @@ sh scripts/uninstall.sh
 
 ## LuCI 界面功能
 
-登录路由器后台，进入 **网络 → OpenSplit**：
+登录路由器后台，进入 **服务 → OpenSplit**：
 
 | 页面 | 功能说明 |
 |---|---|
@@ -233,7 +233,7 @@ LAN / Wi-Fi 客户端报文 (IPv4 / IPv6)
 # 1. 下载/更新 GeoIP & GeoSite 列表
 opensplit update-geo
 
-# 2. 在 LuCI（网络 -> OpenSplit -> 旁路网关）填好旁路网关地址后启用服务：
+# 2. 在 LuCI（服务 -> OpenSplit -> 旁路网关）填好旁路网关地址后启用服务：
 uci set opensplit.main.enabled='1'
 uci commit opensplit
 /etc/init.d/opensplit enable
