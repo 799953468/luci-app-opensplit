@@ -457,7 +457,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
             self.assertIn("server=10.10.20.2#1053", conf_fo1)
             self.assertNotIn("server=8.8.8.8#53", conf_fo1)
 
-            # Failover all remaining gateway stacks -> down: removes no-resolv and falls back to direct WAN
+            # Failover all remaining gateway stacks -> down: falls back to configured direct_dns (keeps no-resolv)
             for cmd in (
                 "apply-failover gw_main v6 down",
                 "apply-failover gw_backup v4 down",
@@ -467,7 +467,8 @@ class TestGeoAndWatchdog(unittest.TestCase):
                 self.assertEqual(rc, 0, f"{cmd} failed:\n{out}\n{err}")
 
             conf_fo2 = dns_conf.read_text(encoding="utf-8")
-            self.assertNotIn("no-resolv", conf_fo2)
+            self.assertIn("no-resolv", conf_fo2)
+            self.assertIn("server=223.5.5.5#53", conf_fo2)
             self.assertNotIn("server=8.8.8.8#53", conf_fo2)
             self.assertNotIn("server=10.10.20.2#1053", conf_fo2)
 
@@ -558,6 +559,15 @@ class TestGeoAndWatchdog(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(dns_conf.stat().st_mode), 0o644)
                 actions2 = init_log.read_text(encoding="utf-8").splitlines() if init_log.exists() else []
                 self.assertIn("dnsmasq-init restart", actions2)
+
+            # Reload with unchanged 90/91 after nft table flush -> must flush dnsmasq cache via reload
+            if init_log.exists():
+                init_log.unlink()
+            rc, out, err = sb.run_bash(f'"{cli}" reload')
+            self.assertEqual(rc, 0, f"unchanged reload failed:\n{out}\n{err}")
+            actions3 = init_log.read_text(encoding="utf-8").splitlines() if init_log.exists() else []
+            self.assertIn("dnsmasq-init reload", actions3)
+            self.assertNotIn("dnsmasq-init restart", actions3)
 
 
     # ------------------------------------------------------------------

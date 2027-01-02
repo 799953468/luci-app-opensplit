@@ -476,20 +476,66 @@ pub fn simulate_test_route(
             IpFamily::V4 => "-4",
             IpFamily::V6 => "-6",
         };
-        let args: Vec<&str> = if eff_action == "gateway" && !fwmark.is_empty() {
-            vec![ip_flag, "route", "get", &resolved_ip, "mark", &fwmark]
-        } else {
-            vec![ip_flag, "route", "get", &resolved_ip]
-        };
-        if let Ok(out) = platform::run_command_output(env, "ip", &args)
-            && out.status.success()
-        {
-            kernel_route = String::from_utf8_lossy(&out.stdout)
+        let try_route_get = |args: &[&str]| -> Option<String> {
+            let out = platform::run_command_output(env, "ip", args).ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let first = String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .next()
                 .unwrap_or("")
                 .trim_end_matches('\r')
                 .to_string();
+            if first.is_empty() { None } else { Some(first) }
+        };
+
+        let base_args: Vec<&str> = if eff_action == "gateway" && !fwmark.is_empty() {
+            vec![ip_flag, "route", "get", &resolved_ip, "mark", &fwmark]
+        } else {
+            vec![ip_flag, "route", "get", &resolved_ip]
+        };
+        if let Some(line) = try_route_get(&base_args) {
+            kernel_route = line;
+        }
+
+        // OpenWrt IPv6 default routes are typically source-specific (`default from <LAN_PD>`),
+        // so `ip -6 route get <dst>` without `from` fails. Retry with `--src-ip` or a sample LAN PD IP.
+        if kernel_route.is_empty() && fam == IpFamily::V6 {
+            let sample_v6_src = src_v6.map(|ip| ip.to_string()).or_else(|| {
+                route::collect_lan_ipv6_pds(env, cfg).into_iter().find_map(|pd| {
+                    let cidr = Ipv6Cidr::parse(&pd)?;
+                    let host_addr = if cidr.prefix <= 126 {
+                        Ipv6Addr::from(u128::from(cidr.network_addr()) | 2)
+                    } else {
+                        cidr.network_addr()
+                    };
+                    Some(host_addr.to_string())
+                })
+            });
+
+            if let Some(ref v6_src) = sample_v6_src {
+                if let Some(lan_dev) = cfg.global.lan_devs.first() {
+                    let mut iif_args = vec!["-6", "route", "get", &resolved_ip, "from", v6_src, "iif", lan_dev];
+                    if eff_action == "gateway" && !fwmark.is_empty() {
+                        iif_args.push("mark");
+                        iif_args.push(&fwmark);
+                    }
+                    if let Some(line) = try_route_get(&iif_args) {
+                        kernel_route = line;
+                    }
+                }
+                if kernel_route.is_empty() {
+                    let mut from_args = vec!["-6", "route", "get", &resolved_ip, "from", v6_src];
+                    if eff_action == "gateway" && !fwmark.is_empty() {
+                        from_args.push("mark");
+                        from_args.push(&fwmark);
+                    }
+                    if let Some(line) = try_route_get(&from_args) {
+                        kernel_route = line;
+                    }
+                }
+            }
         }
     }
     if kernel_route.is_empty()
@@ -747,6 +793,46 @@ mod tests {
         assert_eq!(r_fake.matched_stage, "rule");
         assert_eq!(r_fake.matched_rule, "fakeip_fallback");
         assert_eq!(r_fake.effective_gateway, "gw_main");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ipv6_kernel_route_falls_back_to_lan_pd_source_specific_lookup() {
+        let (tmp, env, mut cfg) = setup_env("v6_src_route");
+        cfg.global.default_policy = "direct".to_string();
+
+        // Replace mock ip: reject plain `-6 route get <dst>` (simulating source-specific OpenWrt default),
+        // succeed only when `from <lan_pd_ip>` is provided, and report LAN PD on `-6 addr show`.
+        let ip_p = env.bin_path.as_deref().unwrap().join("ip");
+        fs::write(
+            &ip_p,
+            "#!/bin/sh\n\
+case \"$*\" in\n\
+  *\"addr show\"*)\n\
+    echo '    inet6 2408:820c:8f4a:1994::1/64 scope global dynamic'\n\
+    exit 0\n\
+    ;;\n\
+  *\"route get\"*\"from \"*)\n\
+    echo \"2606:4700:4700::1111 from 2408:820c:8f4a:1994::2 via fe80::1 dev 10g-1\"\n\
+    exit 0\n\
+    ;;\n\
+  *\"route get\"*)\n\
+    exit 2\n\
+    ;;\n\
+esac\n\
+exit 0\n",
+        )
+        .unwrap();
+        platform::set_file_mode(&ip_p, 0o755).unwrap();
+
+        let rep = simulate_test_route(&env, &cfg, "2606:4700:4700::1111", None, None, 443, "tcp").unwrap();
+        assert_eq!(rep.family, "ipv6");
+        assert!(
+            rep.kernel_route.contains("via fe80::1 dev 10g-1"),
+            "expected source-specific IPv6 route, got: {}",
+            rep.kernel_route
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

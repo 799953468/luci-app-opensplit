@@ -704,6 +704,43 @@ pub fn fetch_url(
     Err(OpenSplitError::Network(last_err))
 }
 
+/// Strip inline comments (`#`, `//`), Clash YAML `payload:` / `rules:` headers,
+/// YAML list prefixes (`- `), and matching outer single/double quotes.
+fn strip_clash_yaml_item(raw: &str) -> Option<&str> {
+    let mut s = raw.trim_end_matches('\r');
+    if let Some(pos) = s.find('#') {
+        s = &s[..pos];
+    }
+    if let Some(pos) = s.find("//") {
+        s = &s[..pos];
+    }
+    s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+
+    let low = s.to_ascii_lowercase();
+    if low == "payload:" || low == "rules:" {
+        return None;
+    }
+
+    if let Some(after_dash) = s.strip_prefix('-') {
+        let first = after_dash.as_bytes().first().copied();
+        if matches!(first, Some(b' ' | b'\t' | b'\'' | b'"')) {
+            s = after_dash.trim();
+        }
+    }
+
+    if s.len() >= 2
+        && ((s.starts_with('\'') && s.ends_with('\''))
+            || (s.starts_with('"') && s.ends_with('"')))
+    {
+        s = s[1..s.len() - 1].trim();
+    }
+
+    if s.is_empty() { None } else { Some(s) }
+}
+
 /// Clean, validate, normalize, deduplicate, and filter covered/overlapping CIDRs from raw GeoIP text.
 /// Preserves disjoint CIDRs while dropping strict subset CIDRs covered by a wider prefix.
 pub fn clean_geoip_lines(raw: &str) -> (Vec<String>, Vec<String>) {
@@ -712,19 +749,30 @@ pub fn clean_geoip_lines(raw: &str) -> (Vec<String>, Vec<String>) {
     let mut bad_count: usize = 0;
 
     for line in raw.lines() {
-        let mut s = line.trim_end_matches('\r');
-        if let Some(pos) = s.find('#') {
-            s = &s[..pos];
-        }
-        if let Some(pos) = s.find("//") {
-            s = &s[..pos];
-        }
-        s = s.trim();
-        if s.is_empty() {
+        let Some(mut s) = strip_clash_yaml_item(line) else {
+            continue;
+        };
+
+        let low = s.to_ascii_lowercase();
+        if low.starts_with("domain,")
+            || low.starts_with("domain-suffix,")
+            || low.starts_with("domain-keyword,")
+            || low.starts_with("domain-regex,")
+            || low.starts_with("domain-set,")
+            || low.starts_with("process-name,")
+            || low.starts_with("process-path,")
+            || low.starts_with("dst-port,")
+            || low.starts_with("src-port,")
+            || low.starts_with("geoip,")
+            || low.starts_with("geosite,")
+            || low.starts_with("rule-set,")
+            || low.starts_with("ip-asn,")
+            || low == "match"
+            || low.starts_with("match,")
+        {
             continue;
         }
 
-        let low = s.to_ascii_lowercase();
         if (low.starts_with("ip-cidr,")
             || low.starts_with("ip-cidr6,")
             || low.starts_with("src-ip-cidr,")
@@ -818,17 +866,9 @@ pub fn clean_geosite_lines(raw: &str) -> Vec<String> {
     let mut bad_count: usize = 0;
 
     for line in raw.lines() {
-        let mut s = line.trim_end_matches('\r');
-        if let Some(pos) = s.find('#') {
-            s = &s[..pos];
-        }
-        if let Some(pos) = s.find("//") {
-            s = &s[..pos];
-        }
-        s = s.trim();
-        if s.is_empty() {
+        let Some(mut s) = strip_clash_yaml_item(line) else {
             continue;
-        }
+        };
 
         let low = s.to_ascii_lowercase();
         if low.starts_with("regexp:")
@@ -836,6 +876,20 @@ pub fn clean_geosite_lines(raw: &str) -> Vec<String> {
             || low.starts_with("include:")
             || low.starts_with("domain-keyword,")
             || low.starts_with("domain-regex,")
+            || low.starts_with("ip-cidr,")
+            || low.starts_with("ip-cidr6,")
+            || low.starts_with("src-ip-cidr,")
+            || low.starts_with("src-ip-cidr6,")
+            || low.starts_with("ip-asn,")
+            || low.starts_with("dst-port,")
+            || low.starts_with("src-port,")
+            || low.starts_with("process-name,")
+            || low.starts_with("process-path,")
+            || low.starts_with("geoip,")
+            || low.starts_with("geosite,")
+            || low.starts_with("rule-set,")
+            || low == "match"
+            || low.starts_with("match,")
         {
             skipped_unsup += 1;
             continue;
@@ -1987,5 +2041,29 @@ config rule 'r_mix'
         assert_eq!(status.sets.get("geoip_cn").and_then(|s| s.v4_count), Some(1));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn parses_clash_yaml_payload_and_mixed_classical_rules() {
+        let clash_yaml = r#"
+# Clash rule-provider YAML (Loyalsoldier / blackmatrix7 style)
+payload:
+  - '+.openai.com'
+  - "+.claude.ai"
+  - 'DOMAIN-SUFFIX,anthropic.com'
+  - 'DOMAIN,chatgpt.com,PROXY'
+  - 'DOMAIN-KEYWORD,should-skip'
+  - 'IP-CIDR,149.154.160.0/20,no-resolve'
+  - "IP-CIDR6,2001:67c:4e8::/48,no-resolve"
+  - '91.108.4.0/22'
+  - 'PROCESS-NAME,Telegram.exe'
+  - 'MATCH,DIRECT'
+"#;
+        let doms = clean_geosite_lines(clash_yaml);
+        assert_eq!(doms, vec!["openai.com", "claude.ai", "anthropic.com", "chatgpt.com"]);
+
+        let (v4, v6) = clean_geoip_lines(clash_yaml);
+        assert_eq!(v4, vec!["91.108.4.0/22", "149.154.160.0/20"]);
+        assert_eq!(v6, vec!["2001:67c:4e8::/48"]);
     }
 }

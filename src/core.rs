@@ -130,10 +130,18 @@ pub fn start(env: &mut AppEnv) -> Result<()> {
     nft::seed_conntrack_acct(env, &cfg)?;
     let _ = nss::defunct_bypass_devices(env, &cfg);
 
-    if let Err(err) = dnsmasq::generate_and_apply_dnsmasq(env, &cfg, true) {
-        log::warn(&format!(
-            "dnsmasq nftset config generation reported warnings: {err}"
-        ));
+    match dnsmasq::generate_and_apply_dnsmasq(env, &cfg, true) {
+        Ok(false) => {
+            if dnsmasq::has_dynamic_nftsets(env, &cfg) {
+                dnsmasq::flush_dnsmasq_cache(env);
+            }
+        }
+        Ok(true) => {}
+        Err(err) => {
+            log::warn(&format!(
+                "dnsmasq nftset config generation reported warnings: {err}"
+            ));
+        }
     }
 
     sync_cron(env, &cfg)?;
@@ -231,10 +239,18 @@ pub fn reload(env: &mut AppEnv) -> Result<()> {
 
     let _ = nss::defunct_bypass_devices(env, &cfg);
 
-    if let Err(err) = dnsmasq::generate_and_apply_dnsmasq(env, &cfg, true) {
-        log::warn(&format!(
-            "dnsmasq nftset reload reported warnings: {err}"
-        ));
+    match dnsmasq::generate_and_apply_dnsmasq(env, &cfg, true) {
+        Ok(false) => {
+            if dnsmasq::has_dynamic_nftsets(env, &cfg) {
+                dnsmasq::flush_dnsmasq_cache(env);
+            }
+        }
+        Ok(true) => {}
+        Err(err) => {
+            log::warn(&format!(
+                "dnsmasq nftset reload reported warnings: {err}"
+            ));
+        }
     }
 
     sync_cron(env, &cfg)?;
