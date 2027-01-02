@@ -29,6 +29,10 @@ import {
 import { useMemo, useState } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { NeighborStateChip, StatusChip } from "../components/StatusPill";
+import {
+  TruncatedCodePill,
+  TruncatedText,
+} from "../components/TruncatedText";
 import { useI18n } from "../i18n";
 import type {
   BypassDeviceConfig,
@@ -379,13 +383,15 @@ export function DevicesPage({
                         </Table.Cell>
                         <Table.Cell>
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-sm font-medium text-foreground">
-                              {dev.name || t("Unnamed")}
-                            </span>
+                            <TruncatedText
+                              text={dev.name || t("Unnamed")}
+                              className="max-w-[220px] text-sm font-medium text-foreground"
+                            />
                             {dev.comment ? (
-                              <span className="max-w-xs truncate text-xs text-muted">
-                                {dev.comment}
-                              </span>
+                              <TruncatedText
+                                text={dev.comment}
+                                className="max-w-[220px] text-xs text-muted"
+                              />
                             ) : null}
                           </div>
                         </Table.Cell>
@@ -402,6 +408,7 @@ export function DevicesPage({
                               }
                               tone={dev.gateway ? "accent" : "warning"}
                               dot={Boolean(dev.gateway)}
+                              truncateMaxWidthClass="max-w-[200px]"
                             />
                           ) : (
                             <StatusChip
@@ -428,12 +435,16 @@ export function DevicesPage({
                         <Table.Cell>
                           <div className="flex flex-col gap-1">
                             {dev.ipv6_suffix ? (
-                              <code className="os-code-pill">
-                                {dev.ipv6_suffix}
-                              </code>
+                              <TruncatedCodePill
+                                text={dev.ipv6_suffix}
+                                maxWidthClass="max-w-[210px]"
+                              />
                             ) : null}
                             {dev.ipv6 ? (
-                              <code className="os-code-pill">{dev.ipv6}</code>
+                              <TruncatedCodePill
+                                text={dev.ipv6}
+                                maxWidthClass="max-w-[210px]"
+                              />
                             ) : null}
                             {!dev.ipv6_suffix && !dev.ipv6 ? (
                               <span className="text-xs text-muted">-</span>
@@ -586,9 +597,10 @@ export function DevicesPage({
                         <Table.Row key={mac} id={mac}>
                           <Table.Cell>
                             {dev.hostname ? (
-                              <span className="text-sm font-medium text-foreground">
-                                {dev.hostname}
-                              </span>
+                              <TruncatedText
+                                text={dev.hostname}
+                                className="max-w-[180px] text-sm font-medium text-foreground"
+                              />
                             ) : (
                               <span className="text-xs text-muted">
                                 {t("Unnamed")}
@@ -615,9 +627,11 @@ export function DevicesPage({
                             {dev.ipv6.length > 0 ? (
                               <div className="flex flex-col gap-1">
                                 {dev.ipv6.map((ip6) => (
-                                  <code key={ip6} className="os-code-pill">
-                                    {ip6}
-                                  </code>
+                                  <TruncatedCodePill
+                                    key={ip6}
+                                    text={ip6}
+                                    maxWidthClass="max-w-[210px]"
+                                  />
                                 ))}
                               </div>
                             ) : (

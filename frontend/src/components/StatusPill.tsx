@@ -1,5 +1,9 @@
-import { Chip } from "@heroui/react";
+import { Chip, Tooltip } from "@heroui/react";
 import { useI18n } from "../i18n";
+import {
+  TABLE_TOOLTIP_CONFIG,
+  useIsElementOverflowing,
+} from "./TruncatedText";
 
 export type SemanticTone = "success" | "accent" | "warning" | "danger" | "default";
 
@@ -28,23 +32,65 @@ export function StatusChip({
   dot = false,
   size = "sm",
   className = "",
+  truncateMaxWidthClass,
 }: {
   label: string;
   tone?: SemanticTone;
   dot?: boolean;
   size?: "sm" | "md" | "lg";
   className?: string;
+  truncateMaxWidthClass?: string;
 }) {
-  return (
+  const { ref, isOverflowing, checkOverflow } = useIsElementOverflowing(
+    `${label}\0${truncateMaxWidthClass || ""}`,
+    !truncateMaxWidthClass,
+  );
+
+  const chipNode = (
     <Chip
       color={tone}
       size={size}
       variant="soft"
-      className={`font-medium whitespace-nowrap ${className}`}
+      onMouseEnter={truncateMaxWidthClass ? checkOverflow : undefined}
+      className={`font-medium whitespace-nowrap ${truncateMaxWidthClass ? "max-w-full" : ""} ${className}`}
     >
       {dot ? <StatusDot tone={tone} /> : null}
-      <Chip.Label>{label}</Chip.Label>
+      <Chip.Label className={truncateMaxWidthClass ? "min-w-0" : undefined}>
+        {truncateMaxWidthClass ? (
+          <span
+            ref={ref}
+            className={`block min-w-0 truncate ${truncateMaxWidthClass}`}
+          >
+            {label}
+          </span>
+        ) : (
+          label
+        )}
+      </Chip.Label>
     </Chip>
+  );
+
+  if (!truncateMaxWidthClass || !isOverflowing) {
+    return chipNode;
+  }
+
+  return (
+    <Tooltip
+      delay={TABLE_TOOLTIP_CONFIG.openDelayMs}
+      closeDelay={TABLE_TOOLTIP_CONFIG.closeDelayMs}
+    >
+      <Tooltip.Trigger className="inline-flex max-w-full min-w-0 cursor-default rounded-full outline-none">
+        {chipNode}
+      </Tooltip.Trigger>
+      <Tooltip.Content
+        showArrow
+        placement="top"
+        className={TABLE_TOOLTIP_CONFIG.contentClassName}
+      >
+        <Tooltip.Arrow />
+        <span className="block whitespace-pre-wrap break-words">{label}</span>
+      </Tooltip.Content>
+    </Tooltip>
   );
 }
 

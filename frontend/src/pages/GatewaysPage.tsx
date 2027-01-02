@@ -20,6 +20,10 @@ import { Pencil, Plus, Router, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StatusChip } from "../components/StatusPill";
+import {
+  TruncatedCodePill,
+  TruncatedText,
+} from "../components/TruncatedText";
 import { useI18n } from "../i18n";
 import type {
   GatewayConfig,
@@ -435,12 +439,15 @@ export function GatewaysPage({
                           </Table.Cell>
                           <Table.Cell>
                             <div className="flex flex-col gap-0.5">
-                              <span className="text-sm font-medium text-foreground">
-                                {gw.name || gw.id}
-                              </span>
-                              <span className="os-mono text-xs text-muted">
-                                {gw.id}
-                              </span>
+                              <TruncatedText
+                                text={gw.name || gw.id}
+                                className="max-w-[200px] text-sm font-medium text-foreground"
+                              />
+                              <TruncatedText
+                                text={gw.id}
+                                className="os-mono max-w-[200px] text-xs text-muted"
+                                mono
+                              />
                             </div>
                           </Table.Cell>
                           <Table.Cell>
@@ -457,7 +464,10 @@ export function GatewaysPage({
                                 tone="accent"
                               />
                             ) : gw.ipv6 ? (
-                              <code className="os-code-pill">{gw.ipv6}</code>
+                              <TruncatedCodePill
+                                text={gw.ipv6}
+                                maxWidthClass="max-w-[200px]"
+                              />
                             ) : (
                               <span className="text-xs text-muted">-</span>
                             )}
@@ -477,9 +487,10 @@ export function GatewaysPage({
                             </div>
                           </Table.Cell>
                           <Table.Cell>
-                            <span className="text-xs text-foreground">
-                              {fbLabel}
-                            </span>
+                            <TruncatedText
+                              text={fbLabel}
+                              className="max-w-[180px] text-xs text-foreground"
+                            />
                           </Table.Cell>
                           <Table.Cell>
                             <code className="os-code-pill uppercase">

@@ -12,12 +12,18 @@ import {
   Table,
   Tabs,
   TextField,
+  Tooltip,
 } from "@heroui/react";
 import { ArrowDown, ArrowUp, GitFork, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StatusChip } from "../components/StatusPill";
 import { TagListEditor } from "../components/TagListEditor";
+import {
+  TABLE_TOOLTIP_CONFIG,
+  TruncatedText,
+  useIsElementOverflowing,
+} from "../components/TruncatedText";
 import { useI18n } from "../i18n";
 import type {
   GatewayConfig,
@@ -47,7 +53,7 @@ function isValidGeoSource(raw: string): boolean {
   if (/^https?:\/\/[^\s]+$/i.test(s)) return true;
   if (/^url:https?:\/\/[^\s]+$/i.test(s)) return true;
   if (/^file:\/[^\s]+$/i.test(s)) return true;
-  return /^[a-zA-Z0-9][a-zA-Z0-9._!-]{0,63}$/.test(s);
+  return /^[a-zA-Z0-9][a-zA-Z0-9._!@-]{0,63}$/.test(s);
 }
 
 function formatGeoToken(raw: string): string {
@@ -72,28 +78,39 @@ function formatGeoToken(raw: string): string {
 const GEOIP_SUGGESTIONS = [
   "cn",
   "private",
+  "telegram",
+  "cloudflare",
+  "google",
+  "netflix",
+  "twitter",
+  "facebook",
   "hk",
   "jp",
   "sg",
   "tw",
   "us",
-  "telegram",
-  "google",
-  "cloudflare",
 ];
 
 const GEOSITE_SUGGESTIONS = [
   "cn",
+  "private",
+  "apple-cn",
+  "microsoft@cn",
+  "steam@cn",
+  "category-games@cn",
   "geolocation-!cn",
+  "gfw",
+  "category-ai-!cn",
+  "openai",
+  "anthropic",
   "google",
   "github",
-  "openai",
-  "netflix",
   "youtube",
+  "telegram",
+  "netflix",
   "apple",
   "microsoft",
   "steam",
-  "telegram",
 ];
 
 function createBlankRule(
@@ -122,6 +139,71 @@ function createBlankRule(
   };
 }
 
+function MatchChip({
+  label,
+  values,
+  formattedValues,
+}: {
+  label: string;
+  values: string[];
+  formattedValues: string[];
+}) {
+  const displayText = formattedValues.join(", ");
+  const hasShortenedToken = formattedValues.some((val, idx) => {
+    return val !== values[idx];
+  });
+  const { ref, isOverflowing, checkOverflow } = useIsElementOverflowing(
+    displayText,
+    hasShortenedToken,
+  );
+  const shouldShowTooltip = hasShortenedToken || isOverflowing;
+
+  const chipNode = (
+    <span
+      onMouseEnter={checkOverflow}
+      className="inline-flex max-w-[240px] items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2 py-0.5 text-xs"
+    >
+      <span className="shrink-0 font-semibold text-muted">{label}</span>
+      <span ref={ref} className="os-mono min-w-0 truncate text-foreground">
+        {displayText}
+      </span>
+    </span>
+  );
+
+  if (!shouldShowTooltip) {
+    return chipNode;
+  }
+
+  return (
+    <Tooltip
+      delay={TABLE_TOOLTIP_CONFIG.openDelayMs}
+      closeDelay={TABLE_TOOLTIP_CONFIG.closeDelayMs}
+    >
+      <Tooltip.Trigger className="inline-flex max-w-full min-w-0 cursor-default rounded-md outline-none">
+        {chipNode}
+      </Tooltip.Trigger>
+      <Tooltip.Content
+        showArrow
+        placement="top"
+        className={TABLE_TOOLTIP_CONFIG.contentClassName}
+      >
+        <Tooltip.Arrow />
+        <div className="flex max-w-[320px] flex-col gap-1">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-muted">
+            <span>{label}</span>
+            {values.length > 1 ? (
+              <span className="os-num">{values.length}</span>
+            ) : null}
+          </div>
+          <div className="os-mono max-h-52 overflow-y-auto whitespace-pre-wrap wrap-anywhere text-xs text-overlay-foreground">
+            {values.join(", ")}
+          </div>
+        </div>
+      </Tooltip.Content>
+    </Tooltip>
+  );
+}
+
 function MatchChipGroup({
   items,
   emptyLabel,
@@ -139,19 +221,13 @@ function MatchChipGroup({
         const formatted = values.map((v) =>
           key === "GeoIP" || key === "GeoSite" ? formatGeoToken(v) : v,
         );
-        const text =
-          formatted.length <= 3
-            ? formatted.join(", ")
-            : `${formatted.slice(0, 3).join(", ")} (+${formatted.length - 3})`;
         return (
-          <span
+          <MatchChip
             key={key}
-            title={values.join(", ")}
-            className="inline-flex max-w-[260px] items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2 py-0.5 text-xs"
-          >
-            <span className="shrink-0 font-semibold text-muted">{key}</span>
-            <span className="os-mono truncate text-foreground">{text}</span>
-          </span>
+            label={key}
+            values={values}
+            formattedValues={formatted}
+          />
         );
       })}
     </div>
@@ -409,9 +485,10 @@ export function RulesPage({
                           </code>
                         </Table.Cell>
                         <Table.Cell>
-                          <span className="text-sm font-medium text-foreground">
-                            {rule.name || rule.id}
-                          </span>
+                          <TruncatedText
+                            text={rule.name || rule.id}
+                            className="max-w-[200px] text-sm font-medium text-foreground"
+                          />
                         </Table.Cell>
                         <Table.Cell>
                           {rule.action === "direct" ? (
@@ -433,6 +510,7 @@ export function RulesPage({
                               )}
                               tone="accent"
                               dot
+                              truncateMaxWidthClass="max-w-[200px]"
                             />
                           )}
                         </Table.Cell>

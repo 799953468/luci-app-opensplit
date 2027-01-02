@@ -35,6 +35,7 @@ import {
   LevelChip,
   StatusChip,
 } from "../components/StatusPill";
+import { TruncatedCodePill } from "../components/TruncatedText";
 import { useI18n } from "../i18n";
 import type {
   FlowsRequest,
@@ -915,7 +916,10 @@ export function OverviewPage({
                         return (
                           <Table.Row key={key} id={key}>
                             <Table.Cell>
-                              <code className="os-code-pill whitespace-nowrap">{key}</code>
+                              <TruncatedCodePill
+                                text={key}
+                                maxWidthClass="max-w-[200px]"
+                              />
                             </Table.Cell>
                             <Table.Cell className="os-num text-end text-sm">
                               {info.v4_count !== undefined

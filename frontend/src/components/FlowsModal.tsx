@@ -22,6 +22,7 @@ import type {
 } from "../types/opensplit";
 import { formatBytes } from "../utils/validators";
 import { StatusChip } from "./StatusPill";
+import { TruncatedText } from "./TruncatedText";
 
 interface FlowsModalProps {
   isOpen: boolean;
@@ -379,14 +380,21 @@ export function FlowsModal({
                               </Table.Cell>
                               <Table.Cell className="max-w-[360px]">
                                 <div className="os-mono flex flex-col gap-0.5 text-xs leading-snug text-foreground">
-                                  <span className="break-all">
-                                    {f.src}
-                                    {f.sport ? `:${f.sport}` : ""}
-                                  </span>
-                                  <span className="break-all text-muted">
-                                    → {f.dst}
-                                    {f.dport ? `:${f.dport}` : ""}
-                                  </span>
+                                  <TruncatedText
+                                    text={`${f.src}${f.sport ? `:${f.sport}` : ""}`}
+                                    className="os-mono max-w-[320px] text-xs leading-snug text-foreground"
+                                    mono
+                                  />
+                                  <TruncatedText
+                                    text={`→ ${f.dst}${f.dport ? `:${f.dport}` : ""}`}
+                                    tooltipContent={
+                                      <span className="os-mono block whitespace-pre-wrap wrap-anywhere">
+                                        {`${f.dst}${f.dport ? `:${f.dport}` : ""}`}
+                                      </span>
+                                    }
+                                    className="os-mono max-w-[320px] text-xs leading-snug text-muted"
+                                    mono
+                                  />
                                 </div>
                               </Table.Cell>
                               <Table.Cell className="os-num text-end whitespace-nowrap">
