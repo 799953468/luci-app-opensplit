@@ -382,8 +382,8 @@ export function GatewaysPage({
               {t("No gateways configured yet.")}
             </div>
           ) : (
-            <Table>
-              <Table.ScrollContainer>
+            <Table className="os-dense-table">
+              <Table.ScrollContainer className="os-scroll-area">
                 <Table.Content
                   aria-label={t("Configured Gateways")}
                   className="min-w-[820px]"
@@ -450,9 +450,9 @@ export function GatewaysPage({
                               />
                             </div>
                           </Table.Cell>
-                          <Table.Cell>
+                          <Table.Cell className="whitespace-nowrap">
                             {gw.ipv4 ? (
-                              <code className="os-code-pill">{gw.ipv4}</code>
+                              <code className="os-code-pill whitespace-nowrap">{gw.ipv4}</code>
                             ) : (
                               <span className="text-xs text-muted">-</span>
                             )}
@@ -472,12 +472,12 @@ export function GatewaysPage({
                               <span className="text-xs text-muted">-</span>
                             )}
                           </Table.Cell>
-                          <Table.Cell>
+                          <Table.Cell className="whitespace-nowrap">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <code className="os-code-pill">
+                              <code className="os-code-pill whitespace-nowrap">
                                 {gw.iface || "-"}
                               </code>
-                              <span className="text-xs text-muted">
+                              <span className="whitespace-nowrap text-xs text-muted">
                                 {gw.topology === "single-arm"
                                   ? t("single-arm")
                                   : gw.topology === "dedicated"
@@ -492,8 +492,8 @@ export function GatewaysPage({
                               className="max-w-[180px] text-xs text-foreground"
                             />
                           </Table.Cell>
-                          <Table.Cell>
-                            <code className="os-code-pill uppercase">
+                          <Table.Cell className="whitespace-nowrap">
+                            <code className="os-code-pill whitespace-nowrap uppercase">
                               {gw.check_type}
                             </code>
                           </Table.Cell>

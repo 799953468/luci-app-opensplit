@@ -891,7 +891,7 @@ export function OverviewPage({
               </div>
             ) : (
               <Table>
-                <Table.ScrollContainer className="os-scroll-area max-h-80 overflow-y-auto">
+                <Table.ScrollContainer className="os-scroll-area os-sticky-head max-h-80 overflow-y-auto">
                   <Table.Content
                     aria-label={t("GeoIP / GeoSite Database")}
                     className="min-w-[400px] w-full overflow-visible"

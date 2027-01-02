@@ -334,11 +334,11 @@ export function DevicesPage({
               {t("No direct-bypass devices configured yet.")}
             </div>
           ) : (
-            <Table>
-              <Table.ScrollContainer>
+            <Table className="os-dense-table">
+              <Table.ScrollContainer className="os-scroll-area">
                 <Table.Content
                   aria-label={t("Configured Device Policies")}
-                  className="min-w-[960px]"
+                  className="min-w-[860px]"
                 >
                   <Table.Header>
                     <Table.Column id="enabled" className="w-20">
@@ -385,12 +385,12 @@ export function DevicesPage({
                           <div className="flex flex-col gap-0.5">
                             <TruncatedText
                               text={dev.name || t("Unnamed")}
-                              className="max-w-[220px] text-sm font-medium text-foreground"
+                              className="max-w-[180px] text-sm font-medium text-foreground"
                             />
                             {dev.comment ? (
                               <TruncatedText
                                 text={dev.comment}
-                                className="max-w-[220px] text-xs text-muted"
+                                className="max-w-[180px] text-xs text-muted"
                               />
                             ) : null}
                           </div>
@@ -408,7 +408,7 @@ export function DevicesPage({
                               }
                               tone={dev.gateway ? "accent" : "warning"}
                               dot={Boolean(dev.gateway)}
-                              truncateMaxWidthClass="max-w-[200px]"
+                              truncateMaxWidthClass="max-w-[160px]"
                             />
                           ) : (
                             <StatusChip
@@ -566,11 +566,11 @@ export function DevicesPage({
                   )}
             </div>
           ) : (
-            <Table>
-              <Table.ScrollContainer>
+            <Table className="os-dense-table">
+              <Table.ScrollContainer className="os-scroll-area">
                 <Table.Content
                   aria-label={t("Discovered LAN Devices (Quick-Add)")}
-                  className="min-w-[860px]"
+                  className="min-w-[820px]"
                 >
                   <Table.Header>
                     <Table.Column isRowHeader id="host">
@@ -607,14 +607,14 @@ export function DevicesPage({
                               </span>
                             )}
                           </Table.Cell>
-                          <Table.Cell>
-                            <code className="os-code-pill">{mac}</code>
+                          <Table.Cell className="whitespace-nowrap">
+                            <code className="os-code-pill whitespace-nowrap">{mac}</code>
                           </Table.Cell>
-                          <Table.Cell>
+                          <Table.Cell className="whitespace-nowrap">
                             {dev.ipv4.length > 0 ? (
                               <div className="flex flex-col gap-1">
                                 {dev.ipv4.map((ip) => (
-                                  <code key={ip} className="os-code-pill">
+                                  <code key={ip} className="os-code-pill whitespace-nowrap">
                                     {ip}
                                   </code>
                                 ))}
@@ -638,8 +638,8 @@ export function DevicesPage({
                               <span className="text-xs text-muted">-</span>
                             )}
                           </Table.Cell>
-                          <Table.Cell>
-                            <code className="os-code-pill">
+                          <Table.Cell className="whitespace-nowrap">
+                            <code className="os-code-pill whitespace-nowrap">
                               {dev.iface || "-"}
                             </code>
                           </Table.Cell>

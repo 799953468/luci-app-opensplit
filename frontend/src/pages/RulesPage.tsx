@@ -143,17 +143,19 @@ function MatchChip({
   label,
   values,
   formattedValues,
+  maxWidthClass = "max-w-[200px]",
 }: {
   label: string;
   values: string[];
   formattedValues: string[];
+  maxWidthClass?: string;
 }) {
   const displayText = formattedValues.join(", ");
   const hasShortenedToken = formattedValues.some((val, idx) => {
     return val !== values[idx];
   });
   const { ref, isOverflowing, checkOverflow } = useIsElementOverflowing(
-    displayText,
+    `${displayText}\0${maxWidthClass}`,
     hasShortenedToken,
   );
   const shouldShowTooltip = hasShortenedToken || isOverflowing;
@@ -161,7 +163,7 @@ function MatchChip({
   const chipNode = (
     <span
       onMouseEnter={checkOverflow}
-      className="inline-flex max-w-[240px] items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2 py-0.5 text-xs"
+      className={`inline-flex ${maxWidthClass} items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2 py-0.5 text-xs`}
     >
       <span className="shrink-0 font-semibold text-muted">{label}</span>
       <span ref={ref} className="os-mono min-w-0 truncate text-foreground">
@@ -207,13 +209,15 @@ function MatchChip({
 function MatchChipGroup({
   items,
   emptyLabel,
+  chipMaxWidthClass = "max-w-[200px]",
 }: {
   items: Array<{ key: string; values: string[] }>;
   emptyLabel: string;
+  chipMaxWidthClass?: string;
 }) {
   const active = items.filter((item) => item.values.length > 0);
   if (active.length === 0) {
-    return <span className="text-xs text-muted">{emptyLabel}</span>;
+    return <span className="whitespace-nowrap text-xs text-muted">{emptyLabel}</span>;
   }
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -227,6 +231,7 @@ function MatchChipGroup({
             label={key}
             values={values}
             formattedValues={formatted}
+            maxWidthClass={chipMaxWidthClass}
           />
         );
       })}
@@ -427,24 +432,26 @@ export function RulesPage({
               {t("No split-routing rules configured.")}
             </div>
           ) : (
-            <Table>
-              <Table.ScrollContainer>
+            <Table className="os-dense-table">
+              <Table.ScrollContainer className="os-scroll-area">
                 <Table.Content
                   aria-label={t("Routing Rules")}
-                  className="min-w-[860px]"
+                  className="min-w-[820px]"
                 >
                   <Table.Header>
-                    <Table.Column id="enabled" className="w-20">
+                    <Table.Column id="enabled" className="w-14 whitespace-nowrap">
                       {t("Enabled")}
                     </Table.Column>
-                    <Table.Column id="priority" className="w-20">
+                    <Table.Column id="priority" className="w-16 whitespace-nowrap">
                       {t("Priority")}
                     </Table.Column>
-                    <Table.Column isRowHeader id="name">
+                    <Table.Column isRowHeader id="name" className="whitespace-nowrap">
                       {t("Rule Name")}
                     </Table.Column>
-                    <Table.Column id="action">{t("Action")}</Table.Column>
-                    <Table.Column id="proto" className="w-24">
+                    <Table.Column id="action" className="whitespace-nowrap">
+                      {t("Action")}
+                    </Table.Column>
+                    <Table.Column id="proto" className="whitespace-nowrap">
                       {t("Protocol")}
                     </Table.Column>
                     <Table.Column id="dst" className="whitespace-nowrap">
@@ -463,7 +470,7 @@ export function RulesPage({
                   <Table.Body>
                     {sortedAndFiltered.map((rule, rowIdx) => (
                       <Table.Row key={rule.id} id={rule.id}>
-                        <Table.Cell>
+                        <Table.Cell className="whitespace-nowrap">
                           <Switch
                             size="sm"
                             aria-label={`${t("Enabled")} ${rule.name || rule.id}`}
@@ -479,15 +486,15 @@ export function RulesPage({
                             </Switch.Content>
                           </Switch>
                         </Table.Cell>
-                        <Table.Cell>
-                          <code className="os-code-pill os-num">
+                        <Table.Cell className="whitespace-nowrap">
+                          <code className="os-code-pill os-num whitespace-nowrap">
                             {rule.priority}
                           </code>
                         </Table.Cell>
                         <Table.Cell>
                           <TruncatedText
                             text={rule.name || rule.id}
-                            className="max-w-[200px] text-sm font-medium text-foreground"
+                            className="max-w-[160px] text-sm font-medium text-foreground"
                           />
                         </Table.Cell>
                         <Table.Cell>
@@ -510,12 +517,12 @@ export function RulesPage({
                               )}
                               tone="accent"
                               dot
-                              truncateMaxWidthClass="max-w-[200px]"
+                              truncateMaxWidthClass="max-w-[155px]"
                             />
                           )}
                         </Table.Cell>
-                        <Table.Cell>
-                          <code className="os-code-pill uppercase">
+                        <Table.Cell className="whitespace-nowrap">
+                          <code className="os-code-pill whitespace-nowrap uppercase">
                             {rule.proto === "all"
                               ? t("All")
                               : rule.proto === "tcpudp"
@@ -526,6 +533,7 @@ export function RulesPage({
                         <Table.Cell>
                           <MatchChipGroup
                             emptyLabel={t("Any Destination")}
+                            chipMaxWidthClass="max-w-[200px]"
                             items={[
                               { key: "GeoIP", values: rule.geoip },
                               { key: "GeoSite", values: rule.geosite },
@@ -539,6 +547,7 @@ export function RulesPage({
                         <Table.Cell>
                           <MatchChipGroup
                             emptyLabel={t("Any Source")}
+                            chipMaxWidthClass="max-w-[140px]"
                             items={[
                               { key: "MAC", values: rule.src_mac },
                               { key: "IPv4", values: rule.src_ip },
@@ -569,8 +578,8 @@ export function RulesPage({
                             );
                           })()}
                         </Table.Cell>
-                        <Table.Cell>
-                          <div className="flex items-center justify-end gap-1">
+                        <Table.Cell className="whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-0.5">
                             {!query.trim() ? (
                               <>
                                 <Button

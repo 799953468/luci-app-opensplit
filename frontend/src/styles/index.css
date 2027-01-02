@@ -310,12 +310,27 @@
   word-break: break-word;
 }
 
+.table__column {
+  white-space: nowrap;
+}
+
+.table__cell .os-code-pill {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.os-dense-table .table__column,
+.os-dense-table .table__cell {
+  padding-inline: 0.625rem;
+}
+
 .os-scroll-area {
   scrollbar-width: thin;
   scrollbar-color: var(--os-scrollbar-thumb) var(--os-scrollbar-track);
 }
 
-.os-scroll-area thead th {
+.os-sticky-head thead th {
   position: sticky;
   top: 0;
   z-index: 10;
