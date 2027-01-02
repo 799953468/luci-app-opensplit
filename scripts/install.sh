@@ -9,6 +9,7 @@ REPO_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 TARGET_HOST=""
 INSTALL_ROOT=""
+BIN_PATH=""
 WITH_LUCI="auto"
 FORCE_CONFIG="0"
 SKIP_CHECK="0"
@@ -20,6 +21,7 @@ Usage: scripts/install.sh [options]
 Options:
   --target <user@host>   Deploy directly to a remote OpenWrt router via SSH
   --root <dir>           Install into an alternate root directory (for staging/tests)
+  --bin <path>           Path to compiled opensplit binary (auto-detected if omitted)
   --with-luci            Install LuCI web interface (luci-app-opensplit)
   --no-luci              Skip LuCI web interface installation
   --force-config         Overwrite existing /etc/config/opensplit (default: preserve)
@@ -28,7 +30,7 @@ Options:
 
 Examples:
   # On the OpenWrt router itself:
-  sh scripts/install.sh --with-luci
+  sh scripts/install.sh --bin ./opensplit --with-luci
 
   # From a PC/Mac via SSH to router 192.168.1.1:
   sh scripts/install.sh --target root@192.168.1.1 --with-luci
@@ -45,6 +47,91 @@ log_warn() {
 
 log_err() {
 	printf '[opensplit-install] ERROR: %s\n' "$1" >&2
+}
+
+arch_to_triple() {
+	case "${1:-}" in
+		x86_64|amd64)
+			printf 'x86_64-unknown-linux-musl\n'
+			;;
+		aarch64|arm64)
+			printf 'aarch64-unknown-linux-musl\n'
+			;;
+		armv7l|armv7)
+			printf 'armv7-unknown-linux-musleabihf\n'
+			;;
+		mipsel|mips64el)
+			printf 'mipsel-unknown-linux-musl\n'
+			;;
+		mips)
+			printf 'mips-unknown-linux-musl\n'
+			;;
+		riscv64)
+			printf 'riscv64gc-unknown-linux-musl\n'
+			;;
+		*)
+			return 1
+			;;
+	esac
+}
+
+resolve_opensplit_bin() {
+	arch="$1"
+	allow_host_target="${2:-0}"
+
+	if [ -n "$BIN_PATH" ]; then
+		if [ ! -f "$BIN_PATH" ]; then
+			log_err "Specified --bin file does not exist: $BIN_PATH"
+			return 1
+		fi
+		printf '%s\n' "$BIN_PATH"
+		return 0
+	fi
+
+	if [ -n "${OPENSPLIT_BIN:-}" ] && [ -f "${OPENSPLIT_BIN}" ]; then
+		printf '%s\n' "${OPENSPLIT_BIN}"
+		return 0
+	fi
+
+	triple="$(arch_to_triple "$arch" 2>/dev/null || true)"
+	if [ -n "$triple" ]; then
+		for cand in \
+			"${REPO_DIR}/dist/bin/opensplit-${triple}" \
+			"${REPO_DIR}/opensplit/prebuilt/${triple}/opensplit" \
+			"${REPO_DIR}/target/${triple}/release/opensplit" \
+			"${REPO_DIR}/target/${triple}/debug/opensplit"; do
+			if [ -f "$cand" ]; then
+				printf '%s\n' "$cand"
+				return 0
+			fi
+		done
+	fi
+
+	if [ "$allow_host_target" = "1" ]; then
+		host_os="$(uname -s 2>/dev/null || true)"
+		if [ -n "$INSTALL_ROOT" ] || [ "$host_os" = "Linux" ]; then
+			for cand in \
+				"${REPO_DIR}/target/release/opensplit" \
+				"${REPO_DIR}/target/debug/opensplit"; do
+				if [ -f "$cand" ]; then
+					printf '%s\n' "$cand"
+					return 0
+				fi
+			done
+		fi
+		if [ -n "$INSTALL_ROOT" ]; then
+			for cand in \
+				"${REPO_DIR}/target/release/opensplit.exe" \
+				"${REPO_DIR}/target/debug/opensplit.exe"; do
+				if [ -f "$cand" ]; then
+					printf '%s\n' "$cand"
+					return 0
+				fi
+			done
+		fi
+	fi
+
+	return 1
 }
 
 install_file() {
@@ -81,6 +168,14 @@ while [ "$#" -gt 0 ]; do
 			INSTALL_ROOT="$2"
 			shift 2
 			;;
+		--bin)
+			if [ "$#" -lt 2 ]; then
+				log_err "--bin requires a file path"
+				exit 1
+			fi
+			BIN_PATH="$2"
+			shift 2
+			;;
 		--with-luci)
 			WITH_LUCI="1"
 			shift
@@ -111,6 +206,23 @@ done
 
 # Remote SSH deployment mode
 if [ -n "$TARGET_HOST" ]; then
+	log_info "Probing remote architecture on ${TARGET_HOST}..."
+	# shellcheck disable=SC2086
+	remote_arch="$(ssh ${SSH_OPTS:-} "$TARGET_HOST" "uname -m" | tr -d '\r\n')"
+	if [ -z "$remote_arch" ]; then
+		log_err "Failed to detect remote architecture via SSH on ${TARGET_HOST}"
+		exit 1
+	fi
+	remote_triple="$(arch_to_triple "$remote_arch" 2>/dev/null || true)"
+	log_info "Remote arch: ${remote_arch} (triple: ${remote_triple:-unknown})"
+
+	if ! local_bin="$(resolve_opensplit_bin "$remote_arch" 0)"; then
+		log_err "Could not find opensplit binary for remote arch '${remote_arch}' (${remote_triple:-unknown})."
+		log_err "Build with 'cargo build --locked --release --target ${remote_triple:-<triple>}' or pass '--bin <path>'."
+		exit 1
+	fi
+	log_info "Staging binary: ${local_bin}"
+
 	log_info "Deploying OpenSplit to ${TARGET_HOST} via SSH..."
 	remote_flags=""
 	if [ "$WITH_LUCI" = "1" ]; then
@@ -148,18 +260,27 @@ if [ -n "$TARGET_HOST" ]; then
 		fi
 	fi
 
+	stage_tmp="$(mktemp -d "${TMPDIR:-/tmp}/opensplit-ssh-stage.XXXXXX")"
+	mkdir -p "${stage_tmp}/opensplit" "${stage_tmp}/dist/bin"
+	cp -R "${REPO_DIR}/opensplit/files" "${stage_tmp}/opensplit/files"
+	cp -R "${REPO_DIR}/luci-app-opensplit" "${stage_tmp}/luci-app-opensplit"
+	cp -R "${REPO_DIR}/scripts" "${stage_tmp}/scripts"
+	cp "$local_bin" "${stage_tmp}/dist/bin/opensplit-staged"
+	chmod 0755 "${stage_tmp}/dist/bin/opensplit-staged"
+
 	# shellcheck disable=SC2086
-	tar -C "$REPO_DIR" -cf - opensplit/files luci-app-opensplit scripts | \
+	tar -C "$stage_tmp" -cf - opensplit/files luci-app-opensplit scripts dist/bin/opensplit-staged | \
 		ssh ${SSH_OPTS:-} "$TARGET_HOST" "
 			set -eu
 			tmp_dir='/tmp/opensplit-install-$$'
 			rm -rf \"\${tmp_dir}\"
 			mkdir -p \"\${tmp_dir}\"
 			tar -C \"\${tmp_dir}\" -xf -
-			sh \"\${tmp_dir}/scripts/install.sh\" ${remote_flags}
+			sh \"\${tmp_dir}/scripts/install.sh\" --bin \"\${tmp_dir}/dist/bin/opensplit-staged\" ${remote_flags}
 			rm -rf \"\${tmp_dir}\"
 		"
 	rc=$?
+	rm -rf "$stage_tmp" 2>/dev/null || true
 	if [ -n "$precompiled_lmo" ] && [ -f "$precompiled_lmo" ]; then
 		rm -f "$precompiled_lmo" 2>/dev/null || true
 	fi
@@ -187,7 +308,7 @@ check_dependencies() {
 	fi
 
 	missing_req=""
-	for cmd in nft ip uci; do
+	for cmd in nft ip; do
 		if ! command -v "$cmd" >/dev/null 2>&1; then
 			missing_req="${missing_req} ${cmd}"
 		fi
@@ -229,10 +350,18 @@ check_dependencies() {
 	fi
 }
 
+local_arch="$(uname -m 2>/dev/null || printf 'x86_64')"
+if ! RESOLVED_BIN="$(resolve_opensplit_bin "$local_arch" 1)"; then
+	local_triple="$(arch_to_triple "$local_arch" 2>/dev/null || printf '<triple>')"
+	log_err "Could not locate compiled opensplit binary for arch '${local_arch}'."
+	log_err "Pass '--bin <path>', set OPENSPLIT_BIN, or build with 'cargo build --locked --release --target ${local_triple}'."
+	exit 1
+fi
+
 check_dependencies
 
 ROOT="${INSTALL_ROOT}"
-log_info "Installing OpenSplit core files into '${ROOT:-/}'..."
+log_info "Installing OpenSplit core files into '${ROOT:-/}' (binary: ${RESOLVED_BIN})..."
 
 # Config file (preserve existing unless --force-config)
 mkdir -p "${ROOT}/etc/config" "${ROOT}/etc/opensplit/geo"
@@ -248,16 +377,16 @@ install_file "${REPO_DIR}/opensplit/files/etc/init.d/opensplit" "${ROOT}/etc/ini
 install_file "${REPO_DIR}/opensplit/files/etc/hotplug.d/iface/95-opensplit" "${ROOT}/etc/hotplug.d/iface/95-opensplit" 0644
 install_file "${REPO_DIR}/opensplit/files/etc/hotplug.d/firewall/95-opensplit" "${ROOT}/etc/hotplug.d/firewall/95-opensplit" 0644
 
-# CLI binary
-install_file "${REPO_DIR}/opensplit/files/usr/bin/opensplit" "${ROOT}/usr/bin/opensplit" 0755
+# Compiled Rust CLI/daemon binary
+install_file "${RESOLVED_BIN}" "${ROOT}/usr/bin/opensplit" 0755
 
-# Core POSIX ash libraries
-for lib_file in common.sh nss.sh route.sh nft.sh core.sh geo.sh watchdog.sh; do
-	install_file "${REPO_DIR}/opensplit/files/usr/lib/opensplit/${lib_file}" \
-		"${ROOT}/usr/lib/opensplit/${lib_file}" 0644
+# Clean up legacy shell libraries from pre-Rust installs
+for legacy_lib in common.sh nss.sh route.sh nft.sh core.sh geo.sh watchdog.sh; do
+	rm -f "${ROOT}/usr/lib/opensplit/${legacy_lib}"
 done
+rmdir "${ROOT}/usr/lib/opensplit" 2>/dev/null || true
 
-# rpcd ubus backend
+# rpcd ubus backend shim
 install_file "${REPO_DIR}/opensplit/files/usr/libexec/rpcd/opensplit" "${ROOT}/usr/libexec/rpcd/opensplit" 0755
 
 # Decide whether to install LuCI views

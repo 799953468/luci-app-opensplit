@@ -33,6 +33,30 @@ def find_bash() -> str:
 BASH_EXE = find_bash()
 
 
+def find_opensplit_bin() -> Path:
+    """Locate the compiled Rust opensplit CLI/daemon binary."""
+    env_bin = os.environ.get("OPENSPLIT_BIN", "").strip()
+    if env_bin:
+        p = Path(env_bin)
+        if p.is_file():
+            return p
+        raise RuntimeError(f"OPENSPLIT_BIN points to missing file: {env_bin}")
+
+    exe_name = "opensplit.exe" if os.name == "nt" else "opensplit"
+    candidates = [
+        REPO_ROOT / "target" / "debug" / exe_name,
+        REPO_ROOT / "target" / "release" / exe_name,
+        REPO_ROOT / "target" / "x86_64-unknown-linux-musl" / "release" / "opensplit",
+    ]
+    for c in candidates:
+        if c.is_file():
+            return c
+    raise RuntimeError(
+        "Could not locate compiled Rust opensplit binary. "
+        "Run 'cargo build' or set OPENSPLIT_BIN."
+    )
+
+
 def to_posix_path(path: Path | str) -> str:
     """Convert a Windows path to a Git Bash POSIX path (/c/...)."""
     s = str(path).replace("\\", "/")
@@ -53,7 +77,7 @@ class SandboxEnv:
         dhcp_uci: str = "dhcp_default",
     ) -> None:
         self._tmpdir = tempfile.TemporaryDirectory(prefix="opensplit_test_")
-        self.root = Path(self._tmpdir.name)
+        self.root = Path(self._tmpdir.name).resolve()
 
         self.sys_root = self.root / "sysroot"
         self.uci_dir = self.root / "uci"
@@ -90,10 +114,11 @@ class SandboxEnv:
 
         # Copy mock binaries so test can remove/modify them safely
         shutil.copytree(MOCK_BIN_SRC, self.mock_bin, dirs_exist_ok=True)
-        # Provide shim to the real opensplit CLI so rpcd/hotplug can invoke it via PATH
-        cli_posix = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
+        # Provide shim to the compiled Rust opensplit binary so rpcd/hotplug can invoke it via PATH
+        self.opensplit_bin = find_opensplit_bin()
+        cli_posix = to_posix_path(self.opensplit_bin)
         (self.mock_bin / "opensplit").write_text(
-            f'#!/bin/sh\nexec sh "{cli_posix}" "$@"\n',
+            f'#!/bin/sh\nexec "{cli_posix}" "$@"\n',
             encoding="utf-8",
             newline="\n",
         )
@@ -153,7 +178,7 @@ class SandboxEnv:
         mock_bin_posix = to_posix_path(self.mock_bin)
         env.update(
             {
-                "OPENSPLIT_LIB_DIR": to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "lib" / "opensplit"),
+                "OPENSPLIT_BIN": to_posix_path(self.opensplit_bin),
                 "OPENSPLIT_STATE_DIR": to_posix_path(self.state_dir),
                 "OPENSPLIT_GEO_DIR": to_posix_path(self.geo_dir),
                 "OPENSPLIT_SYS_ROOT": to_posix_path(self.sys_root),
@@ -209,8 +234,8 @@ class SandboxEnv:
         env_overrides: Optional[Dict[str, str]] = None,
         timeout: int = 120,
     ) -> Tuple[int, str, str]:
-        cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
-        return self.run_bash(f'sh "{cli}" {args}', env_overrides=env_overrides, timeout=timeout)
+        cli = to_posix_path(self.opensplit_bin)
+        return self.run_bash(f'"{cli}" {args}', env_overrides=env_overrides, timeout=timeout)
 
     def read_mock_log(self) -> List[str]:
         if not self.mock_log.exists():

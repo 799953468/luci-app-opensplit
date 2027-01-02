@@ -279,14 +279,10 @@ class TestCoreNftRouteNss(unittest.TestCase):
     # ------------------------------------------------------------------
     def test_failover_defunct_with_conntrack(self) -> None:
         with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
-            cmd = (
-                '. "${OPENSPLIT_LIB_DIR}/common.sh"\n'
-                '. "${OPENSPLIT_LIB_DIR}/nss.sh"\n'
-                'nss_defunct_gateway v4 0x00010000 0x00ff0000\n'
-                'nss_defunct_gateway v6 0x00010000 0x00ff0000\n'
-            )
-            rc, out, err = sb.run_bash(cmd)
-            self.assertEqual(rc, 0, f"nss_defunct_gateway failed:\n{out}\n{err}")
+            rc, out, err = sb.run_opensplit("defunct-gateway v4 0x00010000 0x00ff0000")
+            self.assertEqual(rc, 0, f"defunct-gateway v4 failed:\n{out}\n{err}")
+            rc, out, err = sb.run_opensplit("defunct-gateway v6 0x00010000 0x00ff0000")
+            self.assertEqual(rc, 0, f"defunct-gateway v6 failed:\n{out}\n{err}")
             log_text = "\n".join(sb.read_mock_log())
             self.assertRegex(log_text, r"conntrack -f ipv4 -D --mark 0x00010000/0x00ff0000")
             self.assertRegex(log_text, r"conntrack -f ipv6 -D --mark 0x00010000/0x00ff0000")
@@ -301,14 +297,13 @@ class TestCoreNftRouteNss(unittest.TestCase):
             self.assertEqual(defunct_file.read_text(encoding="utf-8").strip(), "0")
 
             # Use a PATH that excludes any host conntrack
+            cli = to_posix_path(sb.opensplit_bin)
             cmd = (
                 'export PATH="${OPENSPLIT_BIN_PATH}:/usr/bin:/bin"\n'
-                '. "${OPENSPLIT_LIB_DIR}/common.sh"\n'
-                '. "${OPENSPLIT_LIB_DIR}/nss.sh"\n'
-                'nss_defunct_gateway v4 0x00010000 0x00ff0000\n'
+                f'"{cli}" defunct-gateway v4 0x00010000 0x00ff0000\n'
             )
             rc, out, err = sb.run_bash(cmd)
-            self.assertEqual(rc, 0, f"nss_defunct_gateway ECM fallback failed:\n{out}\n{err}")
+            self.assertEqual(rc, 0, f"defunct-gateway ECM fallback failed:\n{out}\n{err}")
             self.assertEqual(
                 defunct_file.read_text(encoding="utf-8").strip(),
                 "1",
@@ -318,14 +313,13 @@ class TestCoreNftRouteNss(unittest.TestCase):
     def test_failover_defunct_ppe_without_conntrack_is_safe(self) -> None:
         with SandboxEnv(sys_fixture="sys_ppe_nss_ok", firewall_uci="firewall_ppe_ok") as sb:
             sb.remove_mock_bin("conntrack")
+            cli = to_posix_path(sb.opensplit_bin)
             cmd = (
                 'export PATH="${OPENSPLIT_BIN_PATH}:/usr/bin:/bin"\n'
-                '. "${OPENSPLIT_LIB_DIR}/common.sh"\n'
-                '. "${OPENSPLIT_LIB_DIR}/nss.sh"\n'
-                'nss_defunct_gateway v4 0x00010000 0x00ff0000\n'
+                f'"{cli}" defunct-gateway v4 0x00010000 0x00ff0000\n'
             )
             rc, out, err = sb.run_bash(cmd)
-            self.assertEqual(rc, 0, f"nss_defunct_gateway ppe-nss without conntrack should not crash:\n{out}\n{err}")
+            self.assertEqual(rc, 0, f"defunct-gateway ppe-nss without conntrack should not crash:\n{out}\n{err}")
             log_text = "\n".join(sb.read_mock_log())
             self.assertNotIn("flush flowtable", log_text)
             self.assertNotIn("flush ruleset", log_text)
@@ -688,6 +682,7 @@ class TestCoreNftRouteNss(unittest.TestCase):
             # Stop clears conntrack accounting state file
             rc, out, err = sb.run_opensplit("stop", env_overrides=env_ov)
             self.assertEqual(rc, 0, f"stop failed:\n{out}\n{err}")
+            self.assertFalse((sb.state_dir / "conntrack_acct.json").exists())
             self.assertFalse((sb.state_dir / "conntrack_acct.state").exists())
 
     def test_bypass_devices_precedes_restore_marks_and_flushes_stale_flows(self) -> None:

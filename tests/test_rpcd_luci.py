@@ -441,13 +441,23 @@ exit 0
         install_text = install_sh.read_text(encoding="utf-8")
         uninstall_text = uninstall_sh.read_text(encoding="utf-8")
 
-        # Every file under opensplit/files/ MUST be referenced in opensplit/Makefile, install.sh, and uninstall.sh
+        # Every static file under opensplit/files/ MUST be referenced in opensplit/Makefile, install.sh, and uninstall.sh
         actual_core_files = sorted(
             p.relative_to(core_files_dir).as_posix()
             for p in core_files_dir.rglob("*")
             if p.is_file()
         )
-        self.assertGreaterEqual(len(actual_core_files), 12, "Expected core files under opensplit/files/")
+        self.assertEqual(
+            actual_core_files,
+            [
+                "etc/config/opensplit",
+                "etc/hotplug.d/firewall/95-opensplit",
+                "etc/hotplug.d/iface/95-opensplit",
+                "etc/init.d/opensplit",
+                "usr/libexec/rpcd/opensplit",
+            ],
+            "Expected thin shell glue & UCI config under opensplit/files/",
+        )
 
         for rel in actual_core_files:
             with self.subTest(core_file=rel):
@@ -455,6 +465,16 @@ exit 0
                 base = Path(rel).name
                 self.assertIn(base, install_text, f"scripts/install.sh missing file: {rel}")
                 self.assertIn(base, uninstall_text, f"scripts/uninstall.sh missing cleanup for: {rel}")
+
+        # Verify opensplit/Makefile reflects compiled Rust binary packaging
+        self.assertNotIn("PKGARCH:=all", core_mk_text)
+        self.assertNotIn("+jshn", core_mk_text)
+        self.assertNotIn("+jsonfilter", core_mk_text)
+        self.assertNotIn("usr/lib/opensplit", core_mk_text)
+        self.assertIn("x86_64-unknown-linux-musl", core_mk_text)
+        self.assertIn("aarch64-unknown-linux-musl", core_mk_text)
+        self.assertIn("OPENSPLIT_PREBUILT_BIN", core_mk_text)
+        self.assertIn("$(INSTALL_BIN) $(PKG_BUILD_DIR)/opensplit $(1)/usr/bin/opensplit", core_mk_text)
 
         # Ensure opensplit/Makefile does not reference non-existent files under ./files/
         for m in re.finditer(r"\./files/([A-Za-z0-9_./-]+)", core_mk_text):
@@ -473,22 +493,34 @@ exit 0
         self.assertIn("LUCI_PKGARCH:=all", luci_mk_text)
         self.assertIn("+opensplit", luci_mk_text)
 
-        # Verify staging install.sh --root <dir> --with-luci --skip-check and uninstall.sh --root <dir> --purge
+        # Verify staging install.sh --root <dir> --bin <rust_bin> --with-luci --skip-check and uninstall.sh --root <dir> --purge
         with SandboxEnv() as sb, tempfile.TemporaryDirectory(prefix="opensplit_stage_") as stage_dir:
             stage_posix = to_posix_path(stage_dir)
             inst_posix = to_posix_path(install_sh)
             uninst_posix = to_posix_path(uninstall_sh)
-
-            rc, out, err = sb.run_bash(f'sh "{inst_posix}" --root "{stage_posix}" --with-luci --skip-check')
-            self.assertEqual(rc, 0, f"install.sh --root failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+            bin_posix = to_posix_path(sb.opensplit_bin)
 
             stage_path = Path(stage_dir)
-            # Check every core file was installed into staging root
-            for rel in actual_core_files:
+            # Pre-seed legacy shell library to confirm install.sh cleans it up
+            legacy_dir = stage_path / "usr" / "lib" / "opensplit"
+            legacy_dir.mkdir(parents=True, exist_ok=True)
+            (legacy_dir / "common.sh").write_text("# legacy\n", encoding="utf-8", newline="\n")
+
+            rc, out, err = sb.run_bash(
+                f'sh "{inst_posix}" --root "{stage_posix}" --bin "{bin_posix}" --with-luci --skip-check'
+            )
+            self.assertEqual(rc, 0, f"install.sh --root failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
+
+            # Check every static core file and compiled /usr/bin/opensplit binary were installed into staging root
+            for rel in actual_core_files + ["usr/bin/opensplit"]:
                 self.assertTrue(
                     (stage_path / rel).is_file(),
                     f"install.sh did not install core file: {rel}",
                 )
+            self.assertFalse(
+                (legacy_dir / "common.sh").exists(),
+                "install.sh did not clean up legacy /usr/lib/opensplit/*.sh",
+            )
 
             # Check every LuCI root/ and htdocs/ file was installed
             luci_root_files = [
@@ -516,7 +548,7 @@ exit 0
             # Now run uninstall.sh --root <stage> --purge and verify clean removal!
             rc, out, err = sb.run_bash(f'sh "{uninst_posix}" --root "{stage_posix}" --purge')
             self.assertEqual(rc, 0, f"uninstall.sh --root --purge failed:\nSTDOUT:\n{out}\nSTDERR:\n{err}")
-            for rel in actual_core_files:
+            for rel in actual_core_files + ["usr/bin/opensplit"]:
                 self.assertFalse(
                     (stage_path / rel).exists(),
                     f"uninstall.sh --purge left behind core file: {rel}",
@@ -531,6 +563,31 @@ exit 0
                     (stage_path / "www" / rel).exists(),
                     f"uninstall.sh --purge left behind LuCI htdocs file: www/{rel}",
                 )
+
+    def test_ci_workflow_multiarch_and_release_dedup(self) -> None:
+        workflow_path = REPO_ROOT / ".github" / "workflows" / "build.yml"
+        self.assertTrue(workflow_path.is_file(), f"Missing CI workflow: {workflow_path}")
+        raw = workflow_path.read_bytes()
+        self.assertNotIn(b"\r\n", raw, ".github/workflows/build.yml must use LF line endings")
+
+        wf_text = raw.decode("utf-8")
+        self.assertIn("x86_64-unknown-linux-musl", wf_text)
+        self.assertIn("aarch64-unknown-linux-musl", wf_text)
+        self.assertIn("opensplit-${arch}-${suffix}", wf_text)
+        self.assertIn("opensplit-<arch>-*.apk", wf_text)
+        self.assertIn("luci-app-opensplit luci-i18n-opensplit-zh-cn", wf_text)
+
+        # Ensure release job does not flat-copy un-qualified opensplit-[0-9]*.apk across architectures
+        m_rel = re.search(r"\n  release:\n(.*)", wf_text, re.S)
+        self.assertIsNotNone(m_rel, "Missing release job in .github/workflows/build.yml")
+        rel_section = m_rel.group(1)
+        m_find = re.search(r"find release-artifacts .*?-exec cp[^\n]+", rel_section, re.S)
+        self.assertIsNotNone(m_find, "Expected find release-artifacts copy block in release job")
+        self.assertNotIn(
+            "opensplit-[0-9]*.apk",
+            m_find.group(0),
+            "release job must not flat-copy opensplit-[0-9]*.apk across architectures (collision)",
+        )
 
 
 if __name__ == "__main__":

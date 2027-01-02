@@ -16,14 +16,29 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
 include $(INCLUDE_DIR)/package.mk
 
+ifeq ($(ARCH),x86_64)
+  RUST_TARGET:=x86_64-unknown-linux-musl
+else ifeq ($(ARCH),aarch64)
+  RUST_TARGET:=aarch64-unknown-linux-musl
+else ifeq ($(ARCH),arm)
+  RUST_TARGET:=armv7-unknown-linux-musleabihf
+else ifeq ($(ARCH),mipsel)
+  RUST_TARGET:=mipsel-unknown-linux-musl
+else ifeq ($(ARCH),mips)
+  RUST_TARGET:=mips-unknown-linux-musl
+else ifeq ($(ARCH),riscv64)
+  RUST_TARGET:=riscv64gc-unknown-linux-musl
+endif
+
+CARGO_MANIFEST_PATH:=$(if $(wildcard $(CURDIR)/../Cargo.toml),$(CURDIR)/../Cargo.toml,$(CURDIR)/Cargo.toml)
+
 define Package/opensplit
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Routing and Redirection
   TITLE:=OpenWrt L3 PBR Gateway Split-Routing (Dual-Stack, PPE+NSS/ECM Friendly)
   URL:=https://github.com/799953468/luci-app-opensplit
-  PKGARCH:=all
-  DEPENDS:=+nftables +ip-full +dnsmasq-full +conntrack +curl +ca-bundle +jshn +jsonfilter +kmod-nft-core +kmod-nft-fib
+  DEPENDS:=+nftables +ip-full +dnsmasq-full +conntrack +curl +ca-bundle +kmod-nft-core +kmod-nft-fib
 endef
 
 define Package/opensplit/description
@@ -48,6 +63,20 @@ define Build/Configure
 endef
 
 define Build/Compile
+	@if [ -n "$(OPENSPLIT_PREBUILT_BIN)" ] && [ -f "$(OPENSPLIT_PREBUILT_BIN)" ]; then \
+		cp "$(OPENSPLIT_PREBUILT_BIN)" "$(PKG_BUILD_DIR)/opensplit"; \
+	elif [ -n "$(RUST_TARGET)" ] && [ -f "$(CURDIR)/prebuilt/$(RUST_TARGET)/opensplit" ]; then \
+		cp "$(CURDIR)/prebuilt/$(RUST_TARGET)/opensplit" "$(PKG_BUILD_DIR)/opensplit"; \
+	elif [ -n "$(RUST_TARGET)" ] && [ -f "$(CARGO_MANIFEST_PATH)" ]; then \
+		cargo build --locked --release --target "$(RUST_TARGET)" \
+			--manifest-path "$(CARGO_MANIFEST_PATH)" \
+			--target-dir "$(PKG_BUILD_DIR)/cargo-target" && \
+		cp "$(PKG_BUILD_DIR)/cargo-target/$(RUST_TARGET)/release/opensplit" "$(PKG_BUILD_DIR)/opensplit"; \
+	else \
+		echo "ERROR: Set OPENSPLIT_PREBUILT_BIN or provide prebuilt/$(RUST_TARGET)/opensplit or Cargo.toml for ARCH=$(ARCH) (RUST_TARGET=$(RUST_TARGET))" >&2; \
+		exit 1; \
+	fi
+	chmod 0755 "$(PKG_BUILD_DIR)/opensplit"
 endef
 
 define Package/opensplit/install
@@ -66,16 +95,7 @@ define Package/opensplit/install
 	$(INSTALL_DATA) ./files/etc/hotplug.d/firewall/95-opensplit $(1)/etc/hotplug.d/firewall/95-opensplit
 
 	$(INSTALL_DIR) $(1)/usr/bin
-	$(INSTALL_BIN) ./files/usr/bin/opensplit $(1)/usr/bin/opensplit
-
-	$(INSTALL_DIR) $(1)/usr/lib/opensplit
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/common.sh $(1)/usr/lib/opensplit/common.sh
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/nss.sh $(1)/usr/lib/opensplit/nss.sh
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/route.sh $(1)/usr/lib/opensplit/route.sh
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/nft.sh $(1)/usr/lib/opensplit/nft.sh
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/core.sh $(1)/usr/lib/opensplit/core.sh
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/geo.sh $(1)/usr/lib/opensplit/geo.sh
-	$(INSTALL_DATA) ./files/usr/lib/opensplit/watchdog.sh $(1)/usr/lib/opensplit/watchdog.sh
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/opensplit $(1)/usr/bin/opensplit
 
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/opensplit $(1)/usr/libexec/rpcd/opensplit

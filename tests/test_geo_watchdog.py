@@ -134,7 +134,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
     # 2. Watchdog Hysteresis, Independent IPv4/IPv6 Failover, Chained Fallback & Recovery
     # ------------------------------------------------------------------
     def _run_watchdog_once(self, sb: SandboxEnv) -> tuple[int, str, str]:
-        return sb.run_bash('sh "${OPENSPLIT_LIB_DIR}/watchdog.sh" --once')
+        return sb.run_opensplit("watchdog --once")
 
     def test_watchdog_hysteresis_independent_v6_chained_fallback_and_recovery(self) -> None:
         with SandboxEnv(
@@ -284,7 +284,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
             )
             sb.clear_mock_log()
 
-            rc, out, err = sb.run_bash('sh "${OPENSPLIT_LIB_DIR}/watchdog.sh" --once', env_overrides=env_ov)
+            rc, out, err = sb.run_opensplit("watchdog --once", env_overrides=env_ov)
             self.assertEqual(rc, 0, f"watchdog --once failed:\n{out}\n{err}")
 
             st1 = sb.read_state_json()
@@ -530,8 +530,8 @@ class TestGeoAndWatchdog(unittest.TestCase):
             )
             dnsmasq_init.chmod(0o755)
 
-            cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
-            rc, out, err = sb.run_bash(f'umask 0077 && sh "{cli}" update-geo --force')
+            cli = to_posix_path(sb.opensplit_bin)
+            rc, out, err = sb.run_bash(f'umask 0077 && "{cli}" update-geo --force')
             self.assertEqual(rc, 0, f"update-geo under umask 0077 failed:\n{out}\n{err}")
 
             nft_conf = sb.dnsmasq_dir / "90-opensplit-geosite.conf"
@@ -552,7 +552,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
                 nft_conf.chmod(0o600)
                 dns_conf.chmod(0o600)
                 init_log.unlink()
-                rc, out, err = sb.run_bash(f'umask 0077 && sh "{cli}" reload')
+                rc, out, err = sb.run_bash(f'umask 0077 && "{cli}" reload')
                 self.assertEqual(rc, 0, f"reload self-heal failed:\n{out}\n{err}")
                 self.assertEqual(stat.S_IMODE(nft_conf.stat().st_mode), 0o644)
                 self.assertEqual(stat.S_IMODE(dns_conf.stat().st_mode), 0o644)
@@ -570,12 +570,12 @@ class TestGeoAndWatchdog(unittest.TestCase):
             opensplit_uci="opensplit_dedicated",
             firewall_uci="firewall_ppe_ok",
         ) as sb:
+            cli = to_posix_path(sb.opensplit_bin)
+
             # 1. Default without env override and without UCI geo_dir -> /etc/opensplit/geo
-            rc, out, err = sb.run_bash(
-                'unset OPENSPLIT_GEO_DIR; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
-            )
-            self.assertEqual(rc, 0, f"common.sh failed: {err}")
-            self.assertEqual(out.strip(), "/etc/opensplit/geo")
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" status --json')
+            self.assertEqual(rc, 0, f"status --json failed: {err}")
+            self.assertEqual(json.loads(out)["geo"]["geo_dir"], "/etc/opensplit/geo")
 
             # 2. UCI geo_dir overrides default (trailing slashes stripped)
             uci_path = sb.uci_dir / "opensplit"
@@ -589,18 +589,14 @@ class TestGeoAndWatchdog(unittest.TestCase):
                 encoding="utf-8",
                 newline="\n",
             )
-            rc, out, err = sb.run_bash(
-                'unset OPENSPLIT_GEO_DIR; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
-            )
-            self.assertEqual(rc, 0, f"common.sh with UCI geo_dir failed: {err}")
-            self.assertEqual(out.strip(), "/mnt/usb/opensplit/geo")
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" status --json')
+            self.assertEqual(rc, 0, f"status --json with UCI geo_dir failed: {err}")
+            self.assertEqual(json.loads(out)["geo"]["geo_dir"], "/mnt/usb/opensplit/geo")
 
             # 3. Explicit OPENSPLIT_GEO_DIR env override beats UCI geo_dir
-            rc, out, err = sb.run_bash(
-                'OPENSPLIT_GEO_DIR="/tmp/env_override"; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
-            )
-            self.assertEqual(rc, 0, f"common.sh with env override failed: {err}")
-            self.assertEqual(out.strip(), "/tmp/env_override")
+            rc, out, err = sb.run_bash(f'OPENSPLIT_GEO_DIR="/tmp/env_override" "{cli}" status --json')
+            self.assertEqual(rc, 0, f"status --json with env override failed: {err}")
+            self.assertEqual(json.loads(out)["geo"]["geo_dir"], "/tmp/env_override")
 
             # 4. Invalid / traversal UCI geo_dir safely falls back to /etc/opensplit/geo
             for bad_dir in ("relative/path", "/etc/../tmp", "/etc/opensplit/..", "/", "/tmp/bad;rm", "/tmp/with space"):
@@ -613,11 +609,9 @@ class TestGeoAndWatchdog(unittest.TestCase):
                         encoding="utf-8",
                         newline="\n",
                     )
-                    rc, out, err = sb.run_bash(
-                        'unset OPENSPLIT_GEO_DIR; . "${OPENSPLIT_LIB_DIR}/common.sh"; printf "%s" "$OPENSPLIT_GEO_DIR"'
-                    )
+                    rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" status --json')
                     self.assertEqual(rc, 0)
-                    self.assertEqual(out.strip(), "/etc/opensplit/geo")
+                    self.assertEqual(json.loads(out)["geo"]["geo_dir"], "/etc/opensplit/geo")
 
     def test_geo_persistent_storage_survives_reboot_without_refetch(self) -> None:
         """Geo downloaded to persistent geo_dir loads cleanly after simulated router reboot with zero network access."""
@@ -648,11 +642,11 @@ class TestGeoAndWatchdog(unittest.TestCase):
             )
             uci_path.write_text(uci_txt, encoding="utf-8", newline="\n")
 
-            cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
+            cli = to_posix_path(sb.opensplit_bin)
             rpcd_bin = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "libexec" / "rpcd" / "opensplit")
 
             # Step 1: Initial download into persistent geo_dir (with OPENSPLIT_GEO_DIR unset -> resolved from UCI)
-            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" update-geo --force')
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" update-geo --force')
             self.assertEqual(rc, 0, f"Initial update-geo failed:\n{out}\n{err}")
 
             v4_file = persistent_geo / "geoip_cn.v4"
@@ -667,13 +661,13 @@ class TestGeoAndWatchdog(unittest.TestCase):
             self.assertEqual(leftover, [], f"Unexpected temp files in persistent geo_dir: {leftover}")
 
             meta_before = json.loads(meta_file.read_text(encoding="utf-8"))
-            self.assertEqual(meta_before.get("geo_dir"), persistent_geo_posix)
+            self.assertEqual(to_posix_path(meta_before.get("geo_dir", "")), persistent_geo_posix)
             self.assertGreater(meta_before.get("last_updated", 0), 0)
 
             # Verify flash-friendly no-op write when upstream content is unchanged
             old_ts = v4_file.stat().st_mtime - 3600
             os.utime(v4_file, (old_ts, old_ts))
-            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" update-geo --force')
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" update-geo --force')
             self.assertEqual(rc, 0, f"Second unchanged update-geo failed:\n{out}\n{err}")
             self.assertAlmostEqual(
                 v4_file.stat().st_mtime,
@@ -696,7 +690,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
             sb.http_dir.mkdir(parents=True, exist_ok=True)
 
             # Step 3: Boot start with zero network access -> must load persisted Geo directly!
-            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" start')
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" start')
             self.assertEqual(rc, 0, f"Post-reboot start failed:\n{out}\n{err}")
 
             mock_log = "\n".join(sb.read_mock_log())
@@ -718,7 +712,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
 
             # state.json & rpcd status MUST report persisted geo_dir, last_updated, and set counts
             st = sb.read_state_json()
-            self.assertEqual(st["geo"]["geo_dir"], persistent_geo_posix)
+            self.assertEqual(to_posix_path(st["geo"]["geo_dir"]), persistent_geo_posix)
             self.assertGreater(st["geo"]["last_updated"], 0)
             self.assertGreater(st["geo"]["sets"]["geoip_cn"]["v4_count"], 0)
             self.assertGreater(st["geo"]["sets"]["geosite_cn"]["domain_count"], 0)
@@ -726,7 +720,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
             rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{rpcd_bin}" call status', stdin_text="{}")
             self.assertEqual(rc, 0, f"rpcd status after reboot failed:\n{out}\n{err}")
             rpcd_st = json.loads(out)
-            self.assertEqual(rpcd_st["geo"]["geo_dir"], persistent_geo_posix)
+            self.assertEqual(to_posix_path(rpcd_st["geo"]["geo_dir"]), persistent_geo_posix)
             self.assertGreater(rpcd_st["geo"]["sets"]["geoip_cn"]["v4_count"], 0)
 
             # Cron auto-update must include --force so scheduled updates refresh persistent files
@@ -780,8 +774,8 @@ class TestGeoAndWatchdog(unittest.TestCase):
             sb.remove_mock_bin("curl")
             sb.remove_mock_bin("uclient-fetch")
 
-            cli = to_posix_path(REPO_ROOT / "opensplit" / "files" / "usr" / "bin" / "opensplit")
-            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; sh "{cli}" start')
+            cli = to_posix_path(sb.opensplit_bin)
+            rc, out, err = sb.run_bash(f'unset OPENSPLIT_GEO_DIR; "{cli}" start')
             self.assertEqual(rc, 0, f"Start with legacy migration failed:\n{out}\n{err}")
 
             # Verify files were migrated into persistent_geo
@@ -794,7 +788,7 @@ class TestGeoAndWatchdog(unittest.TestCase):
             self.assertIn("2400:3200::/32", full_nft)
 
             st = sb.read_state_json()
-            self.assertEqual(st["geo"]["geo_dir"], persistent_geo_posix)
+            self.assertEqual(to_posix_path(st["geo"]["geo_dir"]), persistent_geo_posix)
             self.assertEqual(st["geo"]["last_updated"], 1700001234)
             self.assertEqual(st["geo"]["sets"]["geoip_cn"]["v4_count"], 2)
             self.assertEqual(st["geo"]["sets"]["geosite_cn"]["domain_count"], 2)

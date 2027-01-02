@@ -16,8 +16,6 @@ from test_helpers import BASH_EXE, REPO_ROOT, to_posix_path
 
 # Files that MUST have LF (\n) line endings (no CRLF)
 SHELL_SCRIPT_PATTERNS = [
-    "opensplit/files/usr/bin/*",
-    "opensplit/files/usr/lib/opensplit/*.sh",
     "opensplit/files/usr/libexec/rpcd/*",
     "opensplit/files/etc/init.d/*",
     "opensplit/files/etc/hotplug.d/iface/*",

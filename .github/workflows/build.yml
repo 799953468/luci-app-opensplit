@@ -74,7 +74,7 @@ jobs:
           done
 
   test:
-    name: Automated Tests
+    name: Automated Tests & Static Musl Builds
     runs-on: ubuntu-latest
     outputs:
       run_pkg_build: ${{ steps.changes.outputs.run_pkg_build }}
@@ -164,11 +164,63 @@ jobs:
       - name: Verify committed LuCI frontend bundle is up to date
         run: git diff --exit-code -- luci-app-opensplit/htdocs/luci-static/resources/opensplit/
 
-      - name: Run static checks and test suite
+      - name: Setup Rust toolchain (musl cross-compile)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
+
+      - name: Run Rust unit tests
+        run: cargo test --locked
+
+      - name: Build static musl binaries (x86_64 & aarch64)
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+          cargo build --locked --release --target aarch64-unknown-linux-musl
+
+          for triple in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            bin="target/${triple}/release/opensplit"
+            test -x "$bin"
+            file "$bin" | tee /dev/stderr | grep -qi "statically linked"
+            if readelf -lW "$bin" | grep -q "INTERP"; then
+              echo "ERROR: ${bin} is dynamically linked (PT_INTERP found)" >&2
+              exit 1
+            fi
+            if readelf -d "$bin" 2>/dev/null | grep -q "NEEDED"; then
+              echo "ERROR: ${bin} has dynamic NEEDED entries" >&2
+              exit 1
+            fi
+          done
+
+      - name: Run static checks and end-to-end test suite
+        env:
+          OPENSPLIT_BIN: ${{ github.workspace }}/target/x86_64-unknown-linux-musl/release/opensplit
         run: python3 tests/run_all.py
 
+      - name: Package standalone static musl binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist/bin
+          for triple in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            cp "target/${triple}/release/opensplit" "dist/bin/opensplit-${triple}"
+            chmod 0755 "dist/bin/opensplit-${triple}"
+            tar -C "target/${triple}/release" -czf "dist/bin/opensplit-${triple}.tar.gz" opensplit
+          done
+          (
+            cd dist/bin
+            sha256sum opensplit-* > SHA256SUMS-bin.txt
+          )
+          ls -lh dist/bin
+
+      - name: Upload static musl binary artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opensplit-musl-binaries
+          path: dist/bin/*
+          if-no-files-found: error
+
   build:
-    name: Build ${{ matrix.format }} (OpenWrt ${{ matrix.series }})
+    name: Build ${{ matrix.arch }} .${{ matrix.format }} (OpenWrt ${{ matrix.series }})
     runs-on: ubuntu-latest
     needs: [bot-tests, test]
     if: needs.test.outputs.run_pkg_build == 'true'
@@ -179,17 +231,44 @@ jobs:
           - format: ipk
             series: '24.10'
             default_sdk_version: '24.10.8'
+            arch: x86_64
+            sdk_target: x86/64
+            rust_target: x86_64-unknown-linux-musl
+          - format: ipk
+            series: '24.10'
+            default_sdk_version: '24.10.8'
+            arch: aarch64
+            sdk_target: armsr/armv8
+            rust_target: aarch64-unknown-linux-musl
           - format: apk
             series: '25.12'
             default_sdk_version: '25.12.7'
+            arch: x86_64
+            sdk_target: x86/64
+            rust_target: x86_64-unknown-linux-musl
+          - format: apk
+            series: '25.12'
+            default_sdk_version: '25.12.7'
+            arch: aarch64
+            sdk_target: armsr/armv8
+            rust_target: aarch64-unknown-linux-musl
 
     env:
       PKG_FORMAT: ${{ matrix.format }}
+      ARCH_NAME: ${{ matrix.arch }}
+      SDK_TARGET: ${{ matrix.sdk_target }}
+      RUST_TARGET: ${{ matrix.rust_target }}
       SDK_VERSION: ${{ matrix.format == 'ipk' && (inputs.ipk_sdk_version || matrix.default_sdk_version) || (inputs.apk_sdk_version || matrix.default_sdk_version) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Download pre-built static musl binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: opensplit-musl-binaries
+          path: ${{ runner.temp }}/musl-bin
 
       - name: Install host build dependencies
         run: |
@@ -206,18 +285,18 @@ jobs:
             zlib1g-dev \
             zstd
 
-      - name: Download and extract OpenWrt SDK (${{ matrix.series }})
+      - name: Download and extract OpenWrt SDK (${{ matrix.series }} / ${{ matrix.sdk_target }})
         run: |
           set -euo pipefail
-          SDK_BASE_URL="https://downloads.openwrt.org/releases/${SDK_VERSION}/targets/x86/64"
-          WORK_DIR="${RUNNER_TEMP}/openwrt-sdk-${PKG_FORMAT}"
+          SDK_BASE_URL="https://downloads.openwrt.org/releases/${SDK_VERSION}/targets/${SDK_TARGET}"
+          WORK_DIR="${RUNNER_TEMP}/openwrt-sdk-${ARCH_NAME}-${PKG_FORMAT}"
           mkdir -p "${WORK_DIR}"
           cd "${WORK_DIR}"
 
           curl -fsSLO "${SDK_BASE_URL}/sha256sums"
           SDK_FILE="$(grep -Eo 'openwrt-sdk-[^ ]+\.Linux-x86_64\.tar\.(zst|xz)' sha256sums | head -n 1)"
           if [ -z "${SDK_FILE}" ]; then
-            echo "ERROR: Could not locate x86_64 SDK tarball in ${SDK_BASE_URL}/sha256sums" >&2
+            echo "ERROR: Could not locate SDK tarball in ${SDK_BASE_URL}/sha256sums" >&2
             exit 1
           fi
 
@@ -233,13 +312,15 @@ jobs:
           esac
           rm -f "${SDK_FILE}"
 
-      - name: Stage opensplit and luci-app-opensplit into SDK
+      - name: Stage opensplit, prebuilt binary, and luci-app-opensplit into SDK
         run: |
           set -euo pipefail
-          SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${PKG_FORMAT}/sdk"
-          mkdir -p "${SDK_DIR}/package/opensplit" "${SDK_DIR}/package/luci-app-opensplit"
+          SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${ARCH_NAME}-${PKG_FORMAT}/sdk"
+          mkdir -p "${SDK_DIR}/package/opensplit/prebuilt/${RUST_TARGET}" "${SDK_DIR}/package/luci-app-opensplit"
           cp -a "${GITHUB_WORKSPACE}/opensplit/." "${SDK_DIR}/package/opensplit/"
           cp -a "${GITHUB_WORKSPACE}/luci-app-opensplit/." "${SDK_DIR}/package/luci-app-opensplit/"
+          cp "${RUNNER_TEMP}/musl-bin/opensplit-${RUST_TARGET}" "${SDK_DIR}/package/opensplit/prebuilt/${RUST_TARGET}/opensplit"
+          chmod 0755 "${SDK_DIR}/package/opensplit/prebuilt/${RUST_TARGET}/opensplit"
 
           # If building a release tag (e.g. v1.2.3), sync PKG_VERSION cleanly without 'v' prefix
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && echo "${GITHUB_REF_NAME:-}" | grep -Eq '^v[0-9]+\.[0-9]+'; then
@@ -252,7 +333,7 @@ jobs:
       - name: Configure SDK feeds and build .${{ matrix.format }} packages
         run: |
           set -euo pipefail
-          SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${PKG_FORMAT}/sdk"
+          SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${ARCH_NAME}-${PKG_FORMAT}/sdk"
           cd "${SDK_DIR}"
 
           ./scripts/feeds update base luci
@@ -271,14 +352,15 @@ jobs:
           EOF
           make defconfig
 
-          make package/opensplit/compile -j"$(nproc)" V=s
+          make package/opensplit/compile -j"$(nproc)" V=s \
+            OPENSPLIT_PREBUILT_BIN="${SDK_DIR}/package/opensplit/prebuilt/${RUST_TARGET}/opensplit"
           make package/luci-app-opensplit/compile -j"$(nproc)" V=s
 
       - name: Collect and verify built .${{ matrix.format }} packages
         run: |
           set -euo pipefail
-          SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${PKG_FORMAT}/sdk"
-          OUT_DIR="${GITHUB_WORKSPACE}/dist/${PKG_FORMAT}"
+          SDK_DIR="${RUNNER_TEMP}/openwrt-sdk-${ARCH_NAME}-${PKG_FORMAT}/sdk"
+          OUT_DIR="${GITHUB_WORKSPACE}/dist/${ARCH_NAME}/${PKG_FORMAT}"
           mkdir -p "${OUT_DIR}"
 
           find "${SDK_DIR}/bin/packages" -type f \( \
@@ -287,7 +369,7 @@ jobs:
             -name "luci-i18n-opensplit*.${PKG_FORMAT}" \
           \) -exec cp -v {} "${OUT_DIR}/" \;
 
-          echo "Built ${PKG_FORMAT} packages:"
+          echo "Built ${ARCH_NAME} ${PKG_FORMAT} packages:"
           ls -lh "${OUT_DIR}"
 
           for pkg_prefix in opensplit luci-app-opensplit luci-i18n-opensplit-zh-cn; do
@@ -300,21 +382,21 @@ jobs:
 
           (
             cd "${OUT_DIR}"
-            sha256sum *."${PKG_FORMAT}" > "SHA256SUMS-${PKG_FORMAT}.txt"
-            tar -czf "opensplit-${PKG_FORMAT}-all.tar.gz" *."${PKG_FORMAT}"
+            sha256sum *."${PKG_FORMAT}" > "SHA256SUMS-${ARCH_NAME}-${PKG_FORMAT}.txt"
+            tar -czf "opensplit-${ARCH_NAME}-${PKG_FORMAT}.tar.gz" *."${PKG_FORMAT}"
           )
 
       - name: Upload .${{ matrix.format }} artifact
         uses: actions/upload-artifact@v4
         with:
-          name: opensplit-${{ matrix.format }}-openwrt-${{ matrix.series }}
-          path: dist/${{ matrix.format }}/*
+          name: opensplit-${{ matrix.arch }}-${{ matrix.format }}-openwrt-${{ matrix.series }}
+          path: dist/${{ matrix.arch }}/${{ matrix.format }}/*
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: build
+    needs: [test, build]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
     permissions:
       contents: write
@@ -327,11 +409,42 @@ jobs:
       - name: Prepare release assets
         run: |
           set -euo pipefail
+          shopt -s nullglob
           mkdir -p release-files
-          find release-artifacts -type f \( -name '*.ipk' -o -name '*.apk' -o -name '*.tar.gz' \) -exec cp -v {} release-files/ \;
+
+          # Collect architecture-specific .ipk packages and tarballs (incl. standalone musl tarballs)
+          find release-artifacts -type f \( \
+            -name 'opensplit_*.ipk' -o \
+            -name 'opensplit-*.tar.gz' \
+          \) -exec cp -v {} release-files/ \;
+
+          # OpenWrt .apk filenames omit architecture (opensplit-<ver>-r<rel>.apk); qualify by arch to avoid collisions
+          for arch in x86_64 aarch64; do
+            for apk in release-artifacts/opensplit-${arch}-apk-openwrt-*/opensplit-[0-9]*.apk; do
+              base="$(basename "$apk")"
+              suffix="${base#opensplit-}"
+              cp -v "$apk" "release-files/opensplit-${arch}-${suffix}"
+            done
+          done
+
+          # Deduplicate LUCI_PKGARCH=all packages across architectures (keep one copy per format)
+          for pkg_prefix in luci-app-opensplit luci-i18n-opensplit-zh-cn; do
+            for fmt in ipk apk; do
+              first_pkg="$(find release-artifacts -type f -name "${pkg_prefix}*.${fmt}" | sort | head -n 1 || true)"
+              if [ -n "$first_pkg" ]; then
+                cp -v "$first_pkg" release-files/
+              fi
+            done
+          done
+
           (
             cd release-files
-            sha256sum *.ipk *.apk *.tar.gz > SHA256SUMS.txt
+            files=(*.ipk *.apk *.tar.gz)
+            if [ "${#files[@]}" -eq 0 ]; then
+              echo "ERROR: No release files collected" >&2
+              exit 1
+            fi
+            sha256sum "${files[@]}" > SHA256SUMS.txt
           )
           ls -lh release-files
 
@@ -343,15 +456,16 @@ jobs:
           generate_release_notes: true
           files: release-files/*
           body: |
-            ### OpenWrt 预编译包（`PKGARCH=all`，全架构通用）
+            ### OpenWrt 预编译包（静态 musl 二进制 `opensplit` + `LUCI_PKGARCH=all` LuCI 包）
 
-            - **OpenWrt 25.12+ / `main` / SNAPSHOT (`apk`)**：下载 `*.apk`（或 `opensplit-apk-all.tar.gz`）
+            - **OpenWrt 25.12+ / `main` / SNAPSHOT (`apk`)**：选择对应架构（`x86_64` 或 `aarch64`）压缩包 `opensplit-<arch>-apk.tar.gz` 或单独下载 `opensplit-<arch>-*.apk`：
               ```sh
               apk update
-              apk add --allow-untrusted ./opensplit-*.apk ./luci-app-opensplit-*.apk ./luci-i18n-opensplit-zh-cn-*.apk
+              apk add --allow-untrusted ./opensplit-<arch>-*.apk ./luci-app-opensplit-*.apk ./luci-i18n-opensplit-zh-cn-*.apk
               ```
-            - **OpenWrt 23.05 / 24.10 (`opkg`)**：下载 `*.ipk`（或 `opensplit-ipk-all.tar.gz`）
+            - **OpenWrt 23.05 / 24.10 (`opkg`)**：选择对应架构（`x86_64` 或 `aarch64`）压缩包 `opensplit-<arch>-ipk.tar.gz` 或单独下载 `.ipk`：
               ```sh
               opkg update
               opkg install ./opensplit_*.ipk ./luci-app-opensplit_*.ipk ./luci-i18n-opensplit-zh-cn_*.ipk
               ```
+            - **独立静态 musl 二进制（可直接配合 `scripts/install.sh --bin` 使用）**：`opensplit-x86_64-unknown-linux-musl.tar.gz` / `opensplit-aarch64-unknown-linux-musl.tar.gz`。

@@ -6,14 +6,13 @@ USE_PROCD=1
 START=95
 STOP=10
 
-OPENSPLIT_BIN="/usr/bin/opensplit"
-OPENSPLIT_LIB_DIR="${OPENSPLIT_LIB_DIR:-/usr/lib/opensplit}"
+OPENSPLIT_BIN="${OPENSPLIT_BIN:-/usr/bin/opensplit}"
 OPENSPLIT_STATE_DIR="${OPENSPLIT_STATE_DIR:-/var/run/opensplit}"
 
 _start_watchdog() {
-	if [ -r "${OPENSPLIT_LIB_DIR}/watchdog.sh" ]; then
+	if [ -x "$OPENSPLIT_BIN" ]; then
 		procd_open_instance watchdog
-		procd_set_param command /bin/sh "${OPENSPLIT_LIB_DIR}/watchdog.sh" run
+		procd_set_param command "$OPENSPLIT_BIN" watchdog run
 		procd_set_param file /etc/config/opensplit
 		procd_set_param pidfile "${OPENSPLIT_STATE_DIR}/watchdog.pid"
 		procd_set_param respawn 3600 5 5

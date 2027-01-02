@@ -5,11 +5,33 @@
 
 [ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifupdate" ] || exit 0
 
-OPENSPLIT_BIN="${OPENSPLIT_BIN:-/usr/bin/opensplit}"
+case "${OPENSPLIT_SYS_ROOT:-/}" in
+	""|"/") SYS_ROOT="" ;;
+	*) SYS_ROOT="${OPENSPLIT_SYS_ROOT%/}" ;;
+esac
+
+if [ -n "${OPENSPLIT_BIN_PATH:-}" ]; then
+	case "${OPENSPLIT_BIN_PATH}" in
+		[A-Za-z]:/*|[A-Za-z]:\\*)
+			if command -v cygpath >/dev/null 2>&1; then
+				OPENSPLIT_BIN_PATH="$(cygpath -u "${OPENSPLIT_BIN_PATH}")"
+			fi
+			;;
+	esac
+	PATH="${OPENSPLIT_BIN_PATH}:${PATH}"
+	export PATH
+fi
+
+OPENSPLIT_BIN="${OPENSPLIT_BIN:-}"
+if [ -z "$OPENSPLIT_BIN" ] || [ ! -x "$OPENSPLIT_BIN" ]; then
+	if [ -x "${SYS_ROOT}/usr/bin/opensplit" ]; then
+		OPENSPLIT_BIN="${SYS_ROOT}/usr/bin/opensplit"
+	else
+		OPENSPLIT_BIN="$(command -v opensplit 2>/dev/null || printf '/usr/bin/opensplit')"
+	fi
+fi
+
 [ -x "$OPENSPLIT_BIN" ] || exit 0
 
-ENABLED="$(uci -q get opensplit.main.enabled 2>/dev/null || echo 0)"
-[ "$ENABLED" = "1" ] || exit 0
-
-# Run asynchronously or directly (fast atomic set refresh, <10ms)
+# Run fast atomic set refresh (<10ms); Rust binary checks opensplit.main.enabled
 "$OPENSPLIT_BIN" hotplug-iface "$ACTION" "${INTERFACE:-}" >/dev/null 2>&1 || true

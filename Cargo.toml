@@ -1,0 +1,20 @@
+[package]
+name = "opensplit"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+description = "OpenWrt L3 PBR dual-stack gateway split-routing control plane"
+
+[dependencies]
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+libc = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
