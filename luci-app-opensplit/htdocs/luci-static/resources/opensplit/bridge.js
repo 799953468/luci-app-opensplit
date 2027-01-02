@@ -5,8 +5,8 @@
 'require uci';
 'require ui';
 
-var OPENSPLIT_JS_VER = 'd5270cb73d';
-var OPENSPLIT_CSS_VER = 'b7dda3b45f';
+var OPENSPLIT_JS_VER = '5ee495d38e';
+var OPENSPLIT_CSS_VER = '7b47874873';
 
 var callStatus = rpc.declare({
 	object: 'opensplit',

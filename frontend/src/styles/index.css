@@ -96,6 +96,8 @@
     --os-code-border: #d5dde7;
     --os-direct-bar: #0d8a55;
     --os-gateway-bar: #0b63d6;
+    --os-scrollbar-thumb: #6b7c93;
+    --os-scrollbar-track: #eef2f6;
   }
 
   /* OpenSplit Dark Theme — Network Telemetry Console */
@@ -139,6 +141,8 @@
     --os-code-border: #2f3b4c;
     --os-direct-bar: #34d399;
     --os-gateway-bar: #4da3ff;
+    --os-scrollbar-thumb: #64748b;
+    --os-scrollbar-track: #1c2430;
   }
 
   body.opensplit-standalone {
@@ -304,6 +308,51 @@
   color: var(--foreground);
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+.os-scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: var(--os-scrollbar-thumb) var(--os-scrollbar-track);
+}
+
+.os-scroll-area thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--surface-secondary);
+}
+
+@media (prefers-contrast: more) {
+  .os-scroll-area {
+    --os-scrollbar-thumb: #111927;
+    --os-scrollbar-track: #ffffff;
+  }
+
+  .dark .os-scroll-area,
+  [data-theme="dark"] .os-scroll-area {
+    --os-scrollbar-thumb: #f0f6fc;
+    --os-scrollbar-track: #0d1117;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .os-scroll-area {
+    scrollbar-width: auto;
+  }
+
+  .os-scroll-area::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .os-scroll-area::-webkit-scrollbar-thumb {
+    background: var(--os-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  .os-scroll-area::-webkit-scrollbar-track {
+    background: var(--os-scrollbar-track);
+  }
 }
 
 @media (forced-colors: active) {

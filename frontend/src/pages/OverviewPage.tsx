@@ -813,7 +813,7 @@ export function OverviewPage({
         </Card>
 
         {/* GeoIP / GeoSite Database */}
-        <Card className="overflow-hidden border border-border bg-surface p-0 shadow-xs">
+        <Card className="flex flex-col overflow-hidden border border-border bg-surface p-0 shadow-xs">
           <Card.Header className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-secondary/45 px-4 py-3">
             <div className="flex items-center gap-2">
               <Database aria-hidden="true" className="size-4 text-accent" />
@@ -844,7 +844,7 @@ export function OverviewPage({
             </div>
           </Card.Header>
 
-          <Card.Content className="p-0">
+          <Card.Content className="flex-1 p-0">
             {geoUpdateState && (geoUpdateState.running || !geoUpdateState.ok) ? (
               <div className="border-b border-border px-4 py-2.5">
                 {geoUpdateState.running ? (
@@ -891,10 +891,10 @@ export function OverviewPage({
               </div>
             ) : (
               <Table>
-                <Table.ScrollContainer>
+                <Table.ScrollContainer className="os-scroll-area max-h-80 overflow-y-auto">
                   <Table.Content
                     aria-label={t("GeoIP / GeoSite Database")}
-                    className="min-w-[400px] w-full"
+                    className="min-w-[400px] w-full overflow-visible"
                   >
                     <Table.Header>
                       <Table.Column isRowHeader id="set" className="whitespace-nowrap">
