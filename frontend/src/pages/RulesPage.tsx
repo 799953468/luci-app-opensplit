@@ -590,10 +590,10 @@ export function RulesPage({
                     onSelectionChange={(key) => setModalTab(String(key))}
                     className="w-full"
                   >
-                    <Tabs.ListContainer className="overflow-x-auto bg-transparent">
+                    <Tabs.ListContainer className="w-fit max-w-full overflow-hidden rounded-full bg-surface-secondary">
                       <Tabs.List
                         aria-label={t("Split-Routing Rules")}
-                        className="inline-flex w-fit gap-1 rounded-full bg-surface-secondary p-1"
+                        className="inline-flex min-w-max gap-1 p-1"
                       >
                         <Tabs.Tab id="general" className="w-auto shrink-0 px-3.5 py-1.5 text-xs whitespace-nowrap">
                           {t("General")}

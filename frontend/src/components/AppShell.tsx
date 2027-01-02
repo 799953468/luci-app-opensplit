@@ -244,10 +244,10 @@ export function AppShell({
               onSelectionChange={(key) => onSelectPage(String(key) as PageKey)}
               className="w-full"
             >
-              <Tabs.ListContainer className="overflow-x-auto bg-transparent">
+              <Tabs.ListContainer className="w-fit max-w-full overflow-hidden rounded-full bg-surface-secondary/70">
                 <Tabs.List
                   aria-label="OpenSplit sections"
-                  className="inline-flex min-w-max gap-1 bg-surface-secondary/70 p-1"
+                  className="inline-flex min-w-max gap-1 p-1"
                 >
                   {navItems.map((item) => {
                     const Icon = item.icon;

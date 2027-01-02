@@ -132,10 +132,10 @@ export function LogsModal({
                   selectedKey={source}
                   onSelectionChange={(k) => setSource(String(k) as LogSource)}
                 >
-                  <Tabs.ListContainer className="bg-transparent">
+                  <Tabs.ListContainer className="w-fit max-w-full overflow-hidden rounded-full bg-surface-secondary">
                     <Tabs.List
                       aria-label={t("OpenSplit Logs")}
-                      className="inline-flex w-fit gap-1 rounded-full bg-surface-secondary p-1"
+                      className="inline-flex min-w-max gap-1 p-1"
                     >
                       <Tabs.Tab
                         id="all"

@@ -165,10 +165,10 @@ export function ConfigToolsModal({
 
             <Modal.Body className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
               <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(String(k))}>
-                <Tabs.ListContainer className="overflow-x-auto bg-transparent">
+                <Tabs.ListContainer className="w-fit max-w-full overflow-hidden rounded-full bg-surface-secondary">
                   <Tabs.List
                     aria-label={t("Configuration Tools & Wizards")}
-                    className="inline-flex w-fit gap-1 rounded-full bg-surface-secondary p-1"
+                    className="inline-flex min-w-max gap-1 p-1"
                   >
                     <Tabs.Tab
                       id="wizard"

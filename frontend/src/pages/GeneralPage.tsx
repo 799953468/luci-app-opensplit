@@ -149,10 +149,10 @@ export function GeneralPage({
           className="w-full"
         >
           <div className="border-b border-border bg-surface-secondary/45 px-4 py-2.5">
-            <Tabs.ListContainer className="overflow-x-auto bg-transparent">
+            <Tabs.ListContainer className="w-fit max-w-full overflow-hidden rounded-full bg-surface-tertiary/60">
               <Tabs.List
                 aria-label={t("OpenSplit General Settings")}
-                className="inline-flex w-fit gap-1 rounded-full bg-surface-tertiary/60 p-1"
+                className="inline-flex min-w-max gap-1 p-1"
               >
                 <Tabs.Tab id="basic" className="w-auto shrink-0 px-3.5 py-1.5 text-sm whitespace-nowrap">
                   {t("Basic")}
